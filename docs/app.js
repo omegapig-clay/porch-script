@@ -7,7 +7,7 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226e";
+} from "./prompts.js?v=20261226f";
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -67,7 +67,7 @@ function defaultConfig() {
   return {
     provider: "gemini",
     gemini_model: "gemini-helium",
-    thinking_level: "low",
+    thinking_level: "minimal",
     local_base_url: "https://openrouter.ai/api/v1",
     local_model: "google/gemma-3-27b-it",
     temperature: 0.85,
@@ -595,6 +595,10 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", active);
   el("themeToggleLabel").textContent =
     active === "amber-dark" ? "📜 Script Paper" : "🌙 Porch Light";
+  const metaTheme = el("metaThemeColor");
+  if (metaTheme) {
+    metaTheme.setAttribute("content", active === "amber-dark" ? "#1a1410" : "#e3d7c3");
+  }
 }
 
 function syncConfigStatusUI() {
@@ -1730,11 +1734,50 @@ function wireEvents() {
 
   el("btnDismissError").addEventListener("click", hideError);
 
-  ["newSceneModal", "settingsModal", "renameModal", "wrapModal", "journalModal"].forEach((id) => {
-    el(id).addEventListener("click", (e) => {
-      if (e.target === el(id)) el(id).classList.add("hidden");
-    });
+  ["newSceneModal", "settingsModal", "renameModal", "wrapModal", "journalModal", "installModal"].forEach((id) => {
+    const modal = el(id);
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.classList.add("hidden");
+      });
+    }
   });
+
+  // PWA Install Prompt & Service Worker Registration
+  let deferredInstallPrompt = null;
+  const isStandalone =
+    window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    window.navigator.standalone === true;
+  if (isStandalone && el("btnInstallApp")) {
+    el("btnInstallApp").classList.add("hidden");
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (el("btnInstallApp")) el("btnInstallApp").classList.remove("hidden");
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (el("btnInstallApp")) el("btnInstallApp").classList.add("hidden");
+  });
+
+  on("btnInstallApp", "click", async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice.catch(() => {});
+      deferredInstallPrompt = null;
+    } else if (el("installModal")) {
+      el("installModal").classList.remove("hidden");
+    }
+  });
+  on("btnCloseInstall", "click", () => el("installModal").classList.add("hidden"));
+  on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js?v=20261226f").catch(() => {});
+  }
 }
 
 function init() {
