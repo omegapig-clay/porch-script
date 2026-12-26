@@ -7,30 +7,33 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226k";
+} from "./prompts.js?v=20261226l";
+
+const NATURAL_CADENCE_RULE =
+  "- Stay on **ONE conversational beat at a time**—never stack unrelated topics or rush the scene forward before your neighbor gets to react.\n" +
+  "- **Vary your endings organically (0 to 2 questions max, strictly on that single topic):** Avoid the robotic habit of ending every turn with a question! Often (~half the time), ask **zero questions**—just react, tease back, make an observation, or let a physical beat/look hang in the air so he can steer. When curious, 1 question or a natural two-part follow-up on the *same* moment is fine, just never interrogate across multiple subjects at once.";
 
 const REPLY_LENGTH_RULES = {
   snappy: {
-    maxTokens: 180,
+    maxTokens: 185,
     prompt:
-      "### REPLY LENGTH & TURN-TAKING (CRITICAL — STRICTLY ENFORCE)\n" +
-      "- Keep every reply ULTRA-SNAPPY for rapid phone back-and-forth: **1 brief *action* beat + 1 to 3 short spoken sentences (roughly 35–70 words total)**.\n" +
-      "- React to ONE moment at a time and stop immediately so your neighbor gets to reply.\n" +
-      "- Ask **AT MOST ONE question** (or zero questions—statements and reactions are great!). NEVER stack multiple questions in one turn, and never rush past a beat before he answers.",
+      "### REPLY LENGTH & NATURAL CADENCE\n" +
+      "- Keep replies ULTRA-SNAPPY for rapid phone back-and-forth: **1 brief *action* beat + 1 to 3 short spoken sentences (roughly 35–70 words total)**.\n" +
+      NATURAL_CADENCE_RULE,
   },
   tight: {
-    maxTokens: 270,
+    maxTokens: 280,
     prompt:
-      "### REPLY LENGTH & TURN-TAKING (CRITICAL — STRICTLY ENFORCE)\n" +
-      "- Keep replies tight, punchy, and easy to read on a narrow phone screen: **1 to 2 short paragraphs max (roughly 55–110 words total)**.\n" +
-      "- Play ONE beat at a time and pause to give your neighbor room to respond.\n" +
-      "- Ask **AT MOST ONE question** (or zero questions!) per reply. NEVER ask two or three questions in the same message or move on before he has a chance to answer.",
+      "### REPLY LENGTH & NATURAL CADENCE\n" +
+      "- Keep replies tight, punchy, and easy to read on a narrow phone screen: **1 to 2 short paragraphs max (roughly 55–115 words total)**.\n" +
+      NATURAL_CADENCE_RULE,
   },
   extended: {
     maxTokens: 460,
     prompt:
-      "### REPLY LENGTH & TURN-TAKING\n" +
-      "- Write 2 to 3 expressive paragraphs (~120–190 words), still focusing on a single clear beat and asking **at most ONE question** at the end so your neighbor always gets a clean turn to answer.",
+      "### REPLY LENGTH & NATURAL CADENCE\n" +
+      "- Write 2 to 3 expressive paragraphs (~120–195 words) for richer atmosphere.\n" +
+      NATURAL_CADENCE_RULE,
   },
 };
 
@@ -2026,7 +2029,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226k").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226l").catch(() => {});
   }
 }
 
