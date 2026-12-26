@@ -1,13 +1,13 @@
 // Porch Script PWA Service Worker — Network-First App Shell (always fresh updates, installable offline shell)
 
-const CACHE_NAME = "porch-script-shell-v20261226j";
+const CACHE_NAME = "porch-script-shell-v20261226k";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20261226j",
-  "./app.js?v=20261226j",
-  "./prompts.js?v=20261226j",
-  "./manifest.webmanifest?v=20261226j",
+  "./styles.css?v=20261226k",
+  "./app.js?v=20261226k",
+  "./prompts.js?v=20261226k",
+  "./manifest.webmanifest?v=20261226k",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",

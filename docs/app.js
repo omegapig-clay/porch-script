@@ -7,7 +7,32 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226j";
+} from "./prompts.js?v=20261226k";
+
+const REPLY_LENGTH_RULES = {
+  snappy: {
+    maxTokens: 180,
+    prompt:
+      "### REPLY LENGTH & TURN-TAKING (CRITICAL — STRICTLY ENFORCE)\n" +
+      "- Keep every reply ULTRA-SNAPPY for rapid phone back-and-forth: **1 brief *action* beat + 1 to 3 short spoken sentences (roughly 35–70 words total)**.\n" +
+      "- React to ONE moment at a time and stop immediately so your neighbor gets to reply.\n" +
+      "- Ask **AT MOST ONE question** (or zero questions—statements and reactions are great!). NEVER stack multiple questions in one turn, and never rush past a beat before he answers.",
+  },
+  tight: {
+    maxTokens: 270,
+    prompt:
+      "### REPLY LENGTH & TURN-TAKING (CRITICAL — STRICTLY ENFORCE)\n" +
+      "- Keep replies tight, punchy, and easy to read on a narrow phone screen: **1 to 2 short paragraphs max (roughly 55–110 words total)**.\n" +
+      "- Play ONE beat at a time and pause to give your neighbor room to respond.\n" +
+      "- Ask **AT MOST ONE question** (or zero questions!) per reply. NEVER ask two or three questions in the same message or move on before he has a chance to answer.",
+  },
+  extended: {
+    maxTokens: 460,
+    prompt:
+      "### REPLY LENGTH & TURN-TAKING\n" +
+      "- Write 2 to 3 expressive paragraphs (~120–190 words), still focusing on a single clear beat and asking **at most ONE question** at the end so your neighbor always gets a clean turn to answer.",
+  },
+};
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -70,6 +95,7 @@ function defaultConfig() {
     thinking_level: "minimal",
     local_base_url: "https://openrouter.ai/api/v1",
     local_model: "deepseek/deepseek-chat",
+    reply_length: "tight",
     boundary_mode: "standard",
     dial4_prompt: "",
     include_prefs: "",
@@ -108,14 +134,14 @@ function loadConfig() {
       mergedPersona.notes = base.persona.notes;
     }
 
-    const useUpdatedPrompt =
-      !parsed.system_prompt ||
-      !parsed.system_prompt.includes("EPISODIC CONTINUITY");
+    // Strictly preserve any custom system_prompt or fields the user already saved on their device
+    const preservedPrompt = (parsed.system_prompt || "").trim() || DEFAULT_SYSTEM_PROMPT;
 
     return {
       ...base,
       ...parsed,
-      system_prompt: useUpdatedPrompt ? DEFAULT_SYSTEM_PROMPT : parsed.system_prompt,
+      reply_length: parsed.reply_length || "tight",
+      system_prompt: preservedPrompt,
       completed_starters: Array.isArray(parsed.completed_starters) ? parsed.completed_starters : [],
       story_memories: Array.isArray(parsed.story_memories) ? parsed.story_memories : [],
       persona: mergedPersona,
@@ -307,6 +333,9 @@ function assembleSystemInstruction(config, scene) {
     blocks.push(`### USER-DEFINED SCENE PREFERENCES & BOUNDARIES\n${customRuleLines.join("\n\n")}`);
   }
 
+  const lengthRule = REPLY_LENGTH_RULES[config.reply_length] || REPLY_LENGTH_RULES.tight;
+  blocks.push(lengthRule.prompt);
+
   return blocks.join("\n\n");
 }
 
@@ -375,7 +404,9 @@ function extractGoogleApiError(errBody, status) {
   return detail;
 }
 
-function buildGeminiGenerationConfig(model, config) {
+function buildGeminiGenerationConfig(model, config, isOpening = false) {
+  const lengthRule = REPLY_LENGTH_RULES[config.reply_length] || REPLY_LENGTH_RULES.tight;
+  const maxOut = isOpening ? Math.max(360, lengthRule.maxTokens) : lengthRule.maxTokens;
   const modelLower = model.toLowerCase();
   if (
     modelLower.includes("gemini-4") ||
@@ -383,9 +414,15 @@ function buildGeminiGenerationConfig(model, config) {
     modelLower.includes("gemini-3.8") ||
     modelLower.includes("gemini-3.6")
   ) {
-    return { thinking_level: config.thinking_level || "low" };
+    return {
+      thinking_level: config.thinking_level || "minimal",
+      max_output_tokens: maxOut,
+    };
   }
-  return { temperature: config.temperature ?? 0.85 };
+  return {
+    temperature: config.temperature ?? 0.85,
+    max_output_tokens: maxOut,
+  };
 }
 
 async function generateRecapSummaryBrowser(scene, config, secrets) {
@@ -439,7 +476,7 @@ async function generateRecapSummaryBrowser(scene, config, secrets) {
       model,
       system_instruction: RECAP_SYSTEM_PROMPT,
       input: promptInput,
-      generation_config: buildGeminiGenerationConfig(model, config),
+      generation_config: buildGeminiGenerationConfig(model, config, !scene.messages?.length),
       store: false,
     }),
   });
@@ -474,7 +511,7 @@ async function* streamGeminiBrowser(scene, config, apiKey) {
       model,
       system_instruction: assembleSystemInstruction(config, scene),
       input: buildGeminiSteps(scene),
-      generation_config: buildGeminiGenerationConfig(model, config),
+      generation_config: buildGeminiGenerationConfig(model, config, !scene.messages?.length),
       stream: true,
       store: false,
     }),
@@ -557,6 +594,9 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
     headers["X-Title"] = "Porch Script";
   }
 
+  const lengthRule = REPLY_LENGTH_RULES[config.reply_length] || REPLY_LENGTH_RULES.tight;
+  const maxOut = !scene.messages.length ? Math.max(360, lengthRule.maxTokens) : lengthRule.maxTokens;
+
   const resp = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers,
@@ -564,6 +604,7 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
       model: (config.local_model || "deepseek/deepseek-chat").trim(),
       messages,
       temperature: config.temperature ?? 0.85,
+      max_tokens: maxOut,
       stream: true,
     }),
   });
@@ -1475,6 +1516,7 @@ function openSettingsModal() {
   el("cfgLocalKey").value = "";
   el("cfgTemperature").value = cfg.temperature ?? 0.85;
   el("tempValueLabel").textContent = Number(cfg.temperature ?? 0.85).toFixed(2);
+  if (el("cfgReplyLength")) el("cfgReplyLength").value = cfg.reply_length || "tight";
   if (el("cfgBoundaryMode")) el("cfgBoundaryMode").value = cfg.boundary_mode || "standard";
   if (el("cfgDial4Prompt")) el("cfgDial4Prompt").value = cfg.dial4_prompt || "";
   if (el("cfgIncludePrefs")) el("cfgIncludePrefs").value = cfg.include_prefs || "";
@@ -1834,6 +1876,7 @@ function wireEvents() {
           : el("cfgLocalUrl").value.trim(),
       local_model: el("cfgLocalModel").value.trim() || "deepseek/deepseek-chat",
       temperature: Number(el("cfgTemperature").value),
+      reply_length: el("cfgReplyLength") ? el("cfgReplyLength").value : "tight",
       boundary_mode: el("cfgBoundaryMode") ? el("cfgBoundaryMode").value : "standard",
       dial4_prompt: el("cfgDial4Prompt") ? el("cfgDial4Prompt").value.trim() : "",
       include_prefs: el("cfgIncludePrefs") ? el("cfgIncludePrefs").value.trim() : "",
@@ -1983,7 +2026,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226j").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226k").catch(() => {});
   }
 }
 

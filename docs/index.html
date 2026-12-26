@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Porch Script" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261226j" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261226k" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>Porch Script · Season 1 Table Read</title>
-  <link rel="stylesheet" href="./styles.css?v=20261226j" />
+  <link rel="stylesheet" href="./styles.css?v=20261226k" />
 </head>
 <body>
   <div class="app-shell">
@@ -455,14 +455,24 @@
             <legend>
               <span>Custom Preferences, Dial 4 &amp; Scene Boundaries (Browser-Local)</span>
             </legend>
-            <div class="form-group">
-              <label for="cfgBoundaryMode">Rating &amp; Boundary Mode</label>
-              <select id="cfgBoundaryMode">
-                <option value="standard">Standard Built-In Cap (PG-13 / Fade-to-Black Default)</option>
-                <option value="custom">Custom User-Defined Rules (Removes built-in cap &amp; uses your fields below)</option>
-              </select>
-              <small class="field-hint">Switching to <strong>Custom User-Defined Rules</strong> (or selecting <strong>4 · Custom</strong> on the topbar dial) strips the built-in rating cap so your personal instructions below don't conflict with the base prompt.</small>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="cfgReplyLength">Reply Length &amp; Turn Pacing</label>
+                <select id="cfgReplyLength">
+                  <option value="snappy">Ultra-Snappy Ping-Pong (2–4 sentences · max 1 question)</option>
+                  <option value="tight">Tight &amp; Conversational (1–2 short paragraphs · max 1 question)</option>
+                  <option value="extended">Extended Scene Beats (2–3 paragraphs · max 1 question)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfgBoundaryMode">Rating &amp; Boundary Mode</label>
+                <select id="cfgBoundaryMode">
+                  <option value="standard">Standard Built-In Cap (PG-13 / Fade-to-Black Default)</option>
+                  <option value="custom">Custom User-Defined Rules (Removes built-in cap &amp; uses your fields below)</option>
+                </select>
+              </div>
             </div>
+            <small class="field-hint">App updates never overwrite your saved inputs—everything you fill in below stays privately in your phone's <code>localStorage</code>.</small>
             <div class="form-group">
               <label for="cfgDial4Prompt">Dial 4 ("4 · Custom") Chemistry Behavior</label>
               <textarea
@@ -569,6 +579,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261226j"></script>
+  <script type="module" src="./app.js?v=20261226k"></script>
 </body>
 </html>
