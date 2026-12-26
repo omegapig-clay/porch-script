@@ -7,7 +7,7 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226i";
+} from "./prompts.js?v=20261226j";
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -1983,7 +1983,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226i").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226j").catch(() => {});
   }
 }
 

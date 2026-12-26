@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Porch Script" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261226i" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261226j" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>Porch Script · Season 1 Table Read</title>
-  <link rel="stylesheet" href="./styles.css?v=20261226i" />
+  <link rel="stylesheet" href="./styles.css?v=20261226j" />
 </head>
 <body>
   <div class="app-shell">
@@ -158,13 +158,13 @@
                 <em>*Action*</em>
               </button>
               <button class="tool-pill" id="btnToggleDirector" type="button" title="Add an out-of-character stage cue for Jim's next response">
-                🎬 Director's Cue
+                <span class="dial-full">🎬 Director's Cue</span><span class="dial-short">🎬 Cue</span>
               </button>
               <button class="tool-pill" id="btnRetakeBottom" type="button" title="Regenerate Jim's last response">
                 ↻ Retake
               </button>
               <button class="tool-pill tool-pill-highlight" id="btnWrapEpisode" type="button" title="Summarize what happened in this episode into long-term memory and roll the next episode">
-                ⏭ Wrap &amp; Next Episode
+                <span class="dial-full">⏭ Wrap &amp; Next Episode</span><span class="dial-short">⏭ Next Ep</span>
               </button>
             </div>
             <div class="toolbar-right">
@@ -177,7 +177,7 @@
               id="chatInput"
               class="chat-textarea"
               rows="2"
-              placeholder="Write dialogue and *stage directions in asterisks*... (Enter to send, Shift+Enter for new line)"
+              placeholder="Write dialogue and *actions in asterisks*…"
             ></textarea>
             <button class="btn btn-primary send-btn" id="btnSend" type="button">
               Send
@@ -569,6 +569,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261226i"></script>
+  <script type="module" src="./app.js?v=20261226j"></script>
 </body>
 </html>
