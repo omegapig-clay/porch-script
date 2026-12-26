@@ -7,7 +7,7 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226h";
+} from "./prompts.js?v=20261226i";
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -661,8 +661,15 @@ function hideError() {
 function applyTheme(theme) {
   const active = theme === "cream-script" ? "cream-script" : "amber-dark";
   document.documentElement.setAttribute("data-theme", active);
+  const isCompact = window.innerWidth <= 520;
   el("themeToggleLabel").textContent =
-    active === "amber-dark" ? "📜 Script Paper" : "🌙 Porch Light";
+    active === "amber-dark"
+      ? isCompact
+        ? "📜"
+        : "📜 Script Paper"
+      : isCompact
+      ? "🌙"
+      : "🌙 Porch Light";
   const metaTheme = el("metaThemeColor");
   if (metaTheme) {
     metaTheme.setAttribute("content", active === "amber-dark" ? "#1a1410" : "#e3d7c3");
@@ -1551,6 +1558,7 @@ function wireEvents() {
   window.addEventListener("resize", () => {
     const collapsed = el("sidebar").classList.contains("collapsed");
     el("sidebarScrim").classList.toggle("hidden", collapsed || window.innerWidth > 740);
+    applyTheme(state.config.theme);
   });
 
   el("btnNewScene").addEventListener("click", () => {
@@ -1975,7 +1983,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226h").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226i").catch(() => {});
   }
 }
 

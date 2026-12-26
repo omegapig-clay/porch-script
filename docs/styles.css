@@ -1322,6 +1322,16 @@ textarea:focus {
   font-size: 0.74rem;
 }
 
+.dial-short {
+  display: none;
+}
+
+.topbar-util-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (hover: none) {
   .turn-actions,
   .episode-delete-btn {
@@ -1333,8 +1343,14 @@ textarea:focus {
   .sidebar {
     height: 100vh;
     height: 100dvh;
+    width: min(268px, 84vw);
+    min-width: 0;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .sidebar.collapsed {
+    margin-left: -100vw;
+    box-shadow: none;
   }
   .chat-textarea,
   .director-input,
@@ -1345,15 +1361,247 @@ textarea:focus {
     font-size: 16px;
   }
   .topbar {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-  .composer-wrap {
     padding-left: 10px;
     padding-right: 10px;
   }
+  .composer-wrap {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
   .script-scroll {
-    padding: 14px 10px 18px;
+    padding: 10px 8px 14px;
+  }
+}
+
+/* Ultra-narrow screens & Fold cover displays (e.g. Galaxy Z Fold 6 outer screen ~312px-480px) */
+@media (max-width: 520px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 8px;
+    padding: calc(7px + env(safe-area-inset-top, 0px)) 9px 7px;
+  }
+
+  .topbar-left {
+    grid-column: 1 / 2;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  /* Slugline is already displayed right below on the script page—hide duplicate in cramped topbar */
+  .scene-slugline {
+    display: none;
+  }
+
+  .scene-title {
+    font-size: 0.86rem;
+  }
+
+  #btnRenameScene {
+    display: none;
+  }
+
+  .topbar-right {
+    display: contents;
+  }
+
+  .topbar-util-btns {
+    grid-column: 2 / 3;
+    grid-row: 1 / 2;
+    gap: 5px;
+  }
+
+  .util-btn-text {
+    display: none;
+  }
+
+  .topbar-util-btns .btn-sm {
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  /* Full-width 4-column Chemistry Dial on Row 2 with compact labels */
+  .chemistry-dial {
+    grid-column: 1 / -1;
+    grid-row: 2 / 3;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .dial-caption,
+  .dial-full {
+    display: none;
+  }
+
+  .dial-short {
+    display: inline;
+  }
+
+  .dial-btn {
+    padding: 5px 2px;
+    font-size: 0.71rem;
+    border-radius: 6px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* Edge-to-edge full-bleed script sheet so narrow cover screens get ~30% wider lines */
+  .script-scroll {
+    padding: 0;
+  }
+
+  .script-page {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    box-shadow: none;
+    padding: 12px 11px 18px;
+  }
+
+  .script-header-card {
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .script-slug-banner {
+    font-size: 0.72rem;
+    padding: 4px 8px;
+    word-break: break-word;
+  }
+
+  .turns-container {
+    gap: 15px;
+  }
+
+  .script-turn {
+    padding: 8px 9px;
+    border-left-width: 2px;
+  }
+
+  .character-cue {
+    font-size: 0.74rem;
+    letter-spacing: 0.08em;
+  }
+
+  .turn-body {
+    font-size: 0.96rem;
+    line-height: 1.6;
+  }
+
+  .stage-direction-block {
+    padding: 6px 9px;
+    margin-bottom: 9px;
+    font-size: 0.92rem;
+  }
+
+  /* Compact single-row horizontal-scroll toolbar & slim composer */
+  .composer-wrap {
+    padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .composer-card {
+    padding: 7px 8px 8px;
+    border-radius: 10px;
+  }
+
+  .composer-toolbar {
+    margin-bottom: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .toolbar-right {
+    display: none;
+  }
+
+  .toolbar-left {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    gap: 5px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .toolbar-left::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tool-pill {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .composer-input-row {
+    gap: 6px;
+  }
+
+  .chat-textarea {
+    padding: 8px 10px;
+  }
+
+  .send-btn {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 0.82rem;
+  }
+
+  /* Slimmer banners & edge-to-edge modals on narrow cover screens */
+  .notice-banner,
+  .error-banner {
+    padding: 7px 10px;
+    font-size: 0.77rem;
+    gap: 8px;
+  }
+
+  .modal-backdrop {
+    padding: 6px;
+  }
+
+  .modal-panel {
+    max-height: 94dvh;
+    border-radius: 11px;
+  }
+
+  .modal-header {
+    padding: 13px 13px 10px;
+  }
+
+  .modal-header h2 {
+    font-size: 1.08rem;
+  }
+
+  .modal-tabs {
+    padding: 6px 12px 0;
+    flex-wrap: wrap;
+  }
+
+  .modal-body {
+    padding: 12px 12px 16px;
+  }
+
+  .starters-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .settings-section {
+    padding: 11px 11px 13px;
+  }
+
+  .input-with-btn {
+    flex-wrap: wrap;
+  }
+
+  .input-with-btn input {
+    min-width: 100%;
   }
 }
 

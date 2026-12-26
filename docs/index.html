@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Porch Script" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261226h" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261226i" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>Porch Script · Season 1 Table Read</title>
-  <link rel="stylesheet" href="./styles.css?v=20261226h" />
+  <link rel="stylesheet" href="./styles.css?v=20261226i" />
 </head>
 <body>
   <div class="app-shell">
@@ -81,28 +81,30 @@
         <div class="topbar-right">
           <div class="chemistry-dial" id="chemistryDial" role="group" aria-label="Chemistry Dial">
             <span class="dial-caption">CHEMISTRY</span>
-            <button class="dial-btn active" data-level="1" type="button" title="1 · Totally Oblivious Sitcom: Jim chalks every flirt up to friendly neighbor ribbin' and answers with earnest mechanic advice.">
-              1 · Oblivious
+            <button class="dial-btn active" data-level="1" type="button" title="1 · Totally Oblivious Sitcom">
+              <span class="dial-full">1 · Oblivious</span><span class="dial-short">1·Obliv</span>
             </button>
-            <button class="dial-btn" data-level="2" type="button" title="2 · Flustered & Sparks: The Three-Beat Delay—bold lines hit him 3 seconds late, turning his ears red and sparking accidental charm.">
-              2 · Flustered
+            <button class="dial-btn" data-level="2" type="button" title="2 · Flustered &amp; Sparks (Three-Beat Delay)">
+              <span class="dial-full">2 · Flustered</span><span class="dial-short">2·Flust</span>
             </button>
-            <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn: Charged close quarters, loaded mechanic innuendo, gravelly voice drops, and romantic sparks.">
-              3 · Slow Burn
+            <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn">
+              <span class="dial-full">3 · Slow Burn</span><span class="dial-short">3·Slow</span>
             </button>
-            <button class="dial-btn" data-level="4" type="button" title="4 · Custom: Uses your own custom chemistry &amp; preference fields from Settings.">
-              4 · Custom
+            <button class="dial-btn" data-level="4" type="button" title="4 · Custom Preferences">
+              <span class="dial-full">4 · Custom</span><span class="dial-short">4·Cust</span>
             </button>
           </div>
 
-          <button class="btn btn-ghost btn-sm" id="btnThemeToggle" type="button" title="Switch between Amber Porch-Light and Cream TV-Script Paper">
-            <span id="themeToggleLabel">📜 Script Paper</span>
-          </button>
+          <div class="topbar-util-btns">
+            <button class="btn btn-ghost btn-sm" id="btnThemeToggle" type="button" title="Switch between Amber Porch-Light and Cream TV-Script Paper">
+              <span id="themeToggleLabel">📜 Script Paper</span>
+            </button>
 
-          <button class="btn btn-ghost btn-sm settings-trigger" id="btnOpenSettings" type="button">
-            ⚙️ Settings
-            <span class="key-warning-dot hidden" id="keyWarningDot" title="GEMINI_API_KEY not set in this browser yet"></span>
-          </button>
+            <button class="btn btn-ghost btn-sm settings-trigger" id="btnOpenSettings" type="button" title="Settings">
+              <span>⚙️</span><span class="util-btn-text"> Settings</span>
+              <span class="key-warning-dot hidden" id="keyWarningDot" title="API key not set in this browser yet"></span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -567,6 +569,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261226h"></script>
+  <script type="module" src="./app.js?v=20261226i"></script>
 </body>
 </html>
