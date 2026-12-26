@@ -7,7 +7,7 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226f";
+} from "./prompts.js?v=20261226g";
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -65,11 +65,12 @@ function getCurrentStageAnchor() {
 
 function defaultConfig() {
   return {
-    provider: "gemini",
+    provider: "openrouter",
     gemini_model: "gemini-helium",
     thinking_level: "minimal",
     local_base_url: "https://openrouter.ai/api/v1",
-    local_model: "google/gemma-3-27b-it",
+    local_model: "deepseek/deepseek-chat",
+    custom_tone: "",
     temperature: 0.85,
     chemistry_level: 1,
     system_prompt: DEFAULT_SYSTEM_PROMPT,
@@ -259,6 +260,9 @@ function assembleSystemInstruction(config, scene) {
   }
   blocks.push(sceneLines.join("\n"));
   blocks.push(chem.prompt);
+  if ((config.custom_tone || "").trim()) {
+    blocks.push(`### CUSTOM TONE & DIRECTION OVERRIDE\n${config.custom_tone.trim()}`);
+  }
 
   return blocks.join("\n\n");
 }
@@ -348,15 +352,22 @@ async function generateRecapSummaryBrowser(scene, config, secrets) {
     .join("\n\n");
   const promptInput = `Episode: ${scene.episode_code || "EP"} — ${scene.title} (${scene.slugline})\n\nTranscript:\n${transcript}`;
 
-  if (config.provider === "openai_compatible") {
-    const baseUrl = (config.local_base_url || "").trim().replace(/\/+$/, "");
+  if (config.provider === "openai_compatible" || config.provider === "openrouter") {
+    const baseUrl =
+      config.provider === "openrouter"
+        ? "https://openrouter.ai/api/v1"
+        : (config.local_base_url || "").trim().replace(/\/+$/, "");
     const headers = { "Content-Type": "application/json" };
     if (secrets.local_api_key) headers.Authorization = `Bearer ${secrets.local_api_key.trim()}`;
+    if (config.provider === "openrouter") {
+      headers["HTTP-Referer"] = window.location.origin;
+      headers["X-Title"] = "Porch Script";
+    }
     const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers,
       body: JSON.stringify({
-        model: (config.local_model || "google/gemma-3-27b-it").trim(),
+        model: (config.local_model || "deepseek/deepseek-chat").trim(),
         messages: [
           { role: "system", content: RECAP_SYSTEM_PROMPT },
           { role: "user", content: promptInput },
@@ -466,7 +477,10 @@ async function* streamGeminiBrowser(scene, config, apiKey) {
 }
 
 async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
-  const baseUrl = (config.local_base_url || "").trim().replace(/\/+$/, "");
+  const isOpenRouter = config.provider === "openrouter";
+  const baseUrl = isOpenRouter
+    ? "https://openrouter.ai/api/v1"
+    : (config.local_base_url || "").trim().replace(/\/+$/, "");
   if (!baseUrl) throw new Error("Endpoint Base URL cannot be empty.");
 
   const messages = [
@@ -495,12 +509,16 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
 
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  if (isOpenRouter) {
+    headers["HTTP-Referer"] = window.location.origin;
+    headers["X-Title"] = "Porch Script";
+  }
 
   const resp = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: (config.local_model || "google/gemma-3-27b-it").trim(),
+      model: (config.local_model || "deepseek/deepseek-chat").trim(),
       messages,
       temperature: config.temperature ?? 0.85,
       stream: true,
@@ -509,7 +527,14 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
 
   if (!resp.ok) {
     const errText = await resp.text();
-    throw new Error(`Endpoint HTTP ${resp.status}: ${errText.slice(0, 220)}`);
+    let msg = `API HTTP ${resp.status}`;
+    try {
+      const parsed = JSON.parse(errText);
+      msg = parsed.error?.message || msg;
+    } catch {
+      if (errText) msg += `: ${errText.slice(0, 200)}`;
+    }
+    throw new Error(msg);
   }
 
   const reader = resp.body.getReader();
@@ -608,9 +633,18 @@ function syncConfigStatusUI() {
   el("journalCount").textContent = String((state.config.story_memories || []).length);
 
   const hasGeminiKey = Boolean((state.secrets.gemini_api_key || "").trim());
-  const needsKey = state.config.provider === "gemini" && !hasGeminiKey;
+  const hasLocalKey = Boolean((state.secrets.local_api_key || "").trim());
+  const needsKey =
+    (state.config.provider === "gemini" && !hasGeminiKey) ||
+    (state.config.provider === "openrouter" && !hasLocalKey);
   el("keyWarningDot").classList.toggle("hidden", !needsKey);
-  el("apiKeyBanner").classList.toggle("hidden", !needsKey);
+  const banner = el("apiKeyBanner");
+  banner.classList.toggle("hidden", !needsKey);
+  if (needsKey) {
+    const label = state.config.provider === "openrouter" ? "OpenRouter API Key" : "GEMINI_API_KEY";
+    banner.querySelector("div").innerHTML =
+      `<strong>Setup Needed:</strong> Paste your <code>${label}</code> in Settings. It saves privately in this browser's local storage only.`;
+  }
 }
 
 function syncChemistryDialUI(level) {
@@ -857,6 +891,11 @@ async function streamNextTurn() {
     openSettingsModal();
     return;
   }
+  if (state.config.provider === "openrouter" && !(state.secrets.local_api_key || "").trim()) {
+    showError("Paste your OpenRouter API Key (sk-or-...) in Settings first.");
+    openSettingsModal();
+    return;
+  }
 
   hideError();
   state.isStreaming = true;
@@ -880,7 +919,7 @@ async function streamNextTurn() {
 
   try {
     const generator =
-      state.config.provider === "openai_compatible"
+      state.config.provider === "openai_compatible" || state.config.provider === "openrouter"
         ? streamOpenAICompatibleBrowser(
             state.activeScene,
             state.config,
@@ -1215,8 +1254,9 @@ async function openWrapModal() {
   el("wrapModal").classList.remove("hidden");
 
   const hasKey =
+    (state.config.provider === "openrouter" && Boolean((state.secrets.local_api_key || "").trim())) ||
     state.config.provider === "openai_compatible" ||
-    Boolean((state.secrets.gemini_api_key || "").trim());
+    (state.config.provider === "gemini" && Boolean((state.secrets.gemini_api_key || "").trim()));
   if (!scn.recap_summary && hasKey && scn.messages.length > 1) {
     await triggerAutoRecap();
   }
@@ -1337,10 +1377,20 @@ function renderJournalList() {
 // ---- Settings & Backup ----
 
 function syncProviderBlocks() {
-  const isGemini = el("cfgProvider").value === "gemini";
+  const provider = el("cfgProvider").value;
+  const isGemini = provider === "gemini";
+  const isOpenRouter = provider === "openrouter";
+
   el("geminiSettingsBlock").classList.toggle("hidden", !isGemini);
   el("geminiModelGroup").classList.toggle("hidden", !isGemini);
+  el("openRouterPresetGroup").classList.toggle("hidden", !isOpenRouter);
   el("localSettingsBlock").classList.toggle("hidden", isGemini);
+  if (el("localUrlGroup")) {
+    el("localUrlGroup").classList.toggle("hidden", isOpenRouter);
+  }
+  if (isOpenRouter) {
+    el("cfgLocalUrl").value = "https://openrouter.ai/api/v1";
+  }
 }
 
 function openSettingsModal() {
@@ -1350,16 +1400,27 @@ function openSettingsModal() {
   el("personaCar").value = cfg.persona?.car || "";
   el("personaNotes").value = cfg.persona?.notes || "";
 
-  el("cfgProvider").value = cfg.provider || "gemini";
-  el("cfgGeminiModel").value = cfg.gemini_model || "gemini-4-neon";
+  el("cfgProvider").value = cfg.provider || "openrouter";
+  el("cfgGeminiModel").value = cfg.gemini_model || "gemini-helium";
   el("cfgGeminiKey").value = "";
-  el("cfgThinkingLevel").value = cfg.thinking_level || "low";
+  el("cfgThinkingLevel").value = cfg.thinking_level || "minimal";
 
+  const activeLocalModel =
+    cfg.local_model && cfg.local_model !== "google/gemma-3-27b-it"
+      ? cfg.local_model
+      : "deepseek/deepseek-chat";
   el("cfgLocalUrl").value = cfg.local_base_url || "https://openrouter.ai/api/v1";
-  el("cfgLocalModel").value = cfg.local_model || "google/gemma-3-27b-it";
+  el("cfgLocalModel").value = activeLocalModel;
+  const presetSelect = el("cfgOpenRouterPreset");
+  if (presetSelect) {
+    const hasMatch = Array.from(presetSelect.options).some((o) => o.value === activeLocalModel);
+    presetSelect.value = hasMatch ? activeLocalModel : "custom";
+  }
+
   el("cfgLocalKey").value = "";
   el("cfgTemperature").value = cfg.temperature ?? 0.85;
   el("tempValueLabel").textContent = Number(cfg.temperature ?? 0.85).toFixed(2);
+  if (el("cfgCustomTone")) el("cfgCustomTone").value = cfg.custom_tone || "";
   el("cfgSystemPrompt").value = cfg.system_prompt || DEFAULT_SYSTEM_PROMPT;
 
   const pill = el("geminiKeyStatusPill");
@@ -1369,6 +1430,17 @@ function openSettingsModal() {
   } else {
     pill.textContent = "Not Set";
     pill.className = "status-pill missing";
+  }
+
+  const locPill = el("localKeyStatusPill");
+  if (locPill) {
+    if ((state.secrets.local_api_key || "").trim()) {
+      locPill.textContent = "Saved in Browser";
+      locPill.className = "status-pill ok";
+    } else {
+      locPill.textContent = "Not Set";
+      locPill.className = "status-pill missing";
+    }
   }
 
   syncProviderBlocks();
@@ -1547,6 +1619,72 @@ function wireEvents() {
   el("btnCloseSettings").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
   el("btnCancelSettings").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
   el("cfgProvider").addEventListener("change", syncProviderBlocks);
+  on("cfgOpenRouterPreset", "change", (e) => {
+    if (e.target.value && e.target.value !== "custom") {
+      el("cfgLocalModel").value = e.target.value;
+    } else {
+      el("cfgLocalModel").focus();
+    }
+  });
+  on("btnClearLocalKey", "click", () => {
+    state.secrets.local_api_key = "";
+    saveSecrets(state.secrets);
+    syncConfigStatusUI();
+    openSettingsModal();
+  });
+  on("btnTestLocalKey", "click", async () => {
+    const btn = el("btnTestLocalKey");
+    const hint = el("localKeyTestHint");
+    const candidateKey =
+      el("cfgLocalKey").value.trim() || (state.secrets.local_api_key || "").trim();
+    const isOR = el("cfgProvider").value === "openrouter";
+    if (isOR && !candidateKey) {
+      hint.textContent = "⚠️ Paste your sk-or-v1-... key in the box above first.";
+      hint.style.color = "var(--danger)";
+      return;
+    }
+    const baseUrl = isOR
+      ? "https://openrouter.ai/api/v1"
+      : el("cfgLocalUrl").value.trim().replace(/\/+$/, "");
+    const model = el("cfgLocalModel").value.trim() || "deepseek/deepseek-chat";
+    btn.disabled = true;
+    btn.textContent = "⏳ Testing…";
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (candidateKey) headers.Authorization = `Bearer ${candidateKey}`;
+      if (isOR) {
+        headers["HTTP-Referer"] = window.location.origin;
+        headers["X-Title"] = "Porch Script";
+      }
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: "Reply with the single word: Howdy." }],
+          max_tokens: 12,
+        }),
+      });
+      if (!resp.ok) {
+        const errText = await resp.text();
+        let detail = `HTTP ${resp.status}`;
+        try {
+          detail = JSON.parse(errText).error?.message || detail;
+        } catch {
+          // ignore
+        }
+        throw new Error(detail);
+      }
+      hint.textContent = `✓ Connected to ${model}! Click Save Settings below.`;
+      hint.style.color = "var(--success)";
+    } catch (err) {
+      hint.textContent = `✕ ${err.message}`;
+      hint.style.color = "var(--danger)";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🔌 Test Key";
+    }
+  });
   el("cfgTemperature").addEventListener("input", (e) => {
     el("tempValueLabel").textContent = Number(e.target.value).toFixed(2);
   });
@@ -1630,9 +1768,13 @@ function wireEvents() {
       provider: el("cfgProvider").value,
       gemini_model: el("cfgGeminiModel").value,
       thinking_level: el("cfgThinkingLevel").value,
-      local_base_url: el("cfgLocalUrl").value.trim(),
-      local_model: el("cfgLocalModel").value.trim(),
+      local_base_url:
+        el("cfgProvider").value === "openrouter"
+          ? "https://openrouter.ai/api/v1"
+          : el("cfgLocalUrl").value.trim(),
+      local_model: el("cfgLocalModel").value.trim() || "deepseek/deepseek-chat",
       temperature: Number(el("cfgTemperature").value),
+      custom_tone: el("cfgCustomTone") ? el("cfgCustomTone").value.trim() : "",
       system_prompt: el("cfgSystemPrompt").value.trim() || DEFAULT_SYSTEM_PROMPT,
       persona: {
         name: el("personaName").value.trim() || "Sam",
@@ -1776,7 +1918,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226f").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226g").catch(() => {});
   }
 }
 

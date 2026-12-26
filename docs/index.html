@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Porch Script" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261226f" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261226g" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>Porch Script · Season 1 Table Read</title>
-  <link rel="stylesheet" href="./styles.css?v=20261226f" />
+  <link rel="stylesheet" href="./styles.css?v=20261226g" />
 </head>
 <body>
   <div class="app-shell">
@@ -345,17 +345,30 @@
               <div class="form-group">
                 <label for="cfgProvider">Provider</label>
                 <select id="cfgProvider">
-                  <option value="gemini">Google Gemini API (Recommended · store=false)</option>
-                  <option value="openai_compatible">OpenAI-Compatible Endpoint (OpenRouter / Local)</option>
+                  <option value="openrouter">OpenRouter (Recommended for Roleplay)</option>
+                  <option value="gemini">Google Gemini API (store=false)</option>
+                  <option value="openai_compatible">Custom OpenAI-Compatible URL (Groq / Mistral / Local)</option>
                 </select>
               </div>
-              <div class="form-group" id="geminiModelGroup">
+              <div class="form-group hidden" id="geminiModelGroup">
                 <label for="cfgGeminiModel">Gemini Model</label>
                 <select id="cfgGeminiModel">
-                  <option value="gemini-helium">gemini-helium (Recommended — fast, reliable on all tiers)</option>
-                  <option value="gemini-4-neon">gemini-4-neon (Frontier character &amp; comedy nuance)</option>
-                  <option value="gemini-4-carbon">gemini-4-carbon (Deepest subtext &amp; reasoning)</option>
-                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Ultra-lightweight fallback)</option>
+                  <option value="gemini-helium">gemini-helium (Free Tier — fast &amp; balanced)</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free Tier — highest quota)</option>
+                  <option value="gemini-4-neon">gemini-4-neon (Paid API Tier Only)</option>
+                  <option value="gemini-4-carbon">gemini-4-carbon (Paid API Tier Only)</option>
+                </select>
+              </div>
+              <div class="form-group" id="openRouterPresetGroup">
+                <label for="cfgOpenRouterPreset">OpenRouter Model Preset</label>
+                <select id="cfgOpenRouterPreset">
+                  <option value="deepseek/deepseek-chat">DeepSeek V3 (deepseek/deepseek-chat · Best Value &amp; Wit)</option>
+                  <option value="mistralai/mistral-nemo">Mistral Nemo (mistralai/mistral-nemo · Creative Fiction)</option>
+                  <option value="meta-llama/llama-3.3-70b-instruct">Llama 3.3 70B (meta-llama/llama-3.3-70b-instruct)</option>
+                  <option value="anthropic/claude-3.7-sonnet">Claude 3.7 Sonnet (anthropic/claude-3.7-sonnet)</option>
+                  <option value="deepseek/deepseek-chat:free">DeepSeek V3 Free (:free tier)</option>
+                  <option value="meta-llama/llama-3.3-70b-instruct:free">Llama 3.3 70B Free (:free tier)</option>
+                  <option value="custom">Custom OpenRouter Model ID…</option>
                 </select>
               </div>
             </div>
@@ -397,25 +410,46 @@
 
             <div id="localSettingsBlock" class="sub-settings hidden">
               <div class="form-row-2">
-                <div class="form-group">
+                <div class="form-group" id="localUrlGroup">
                   <label for="cfgLocalUrl">Base URL</label>
                   <input type="text" id="cfgLocalUrl" placeholder="https://openrouter.ai/api/v1" />
                 </div>
                 <div class="form-group">
-                  <label for="cfgLocalModel">Model Name</label>
-                  <input type="text" id="cfgLocalModel" placeholder="google/gemma-3-27b-it" />
+                  <label for="cfgLocalModel">Model ID</label>
+                  <input type="text" id="cfgLocalModel" placeholder="deepseek/deepseek-chat" />
                 </div>
               </div>
               <div class="form-row-2">
                 <div class="form-group">
-                  <label for="cfgLocalKey">Endpoint API Key</label>
-                  <input type="password" id="cfgLocalKey" autocomplete="off" placeholder="Optional Bearer API key" />
+                  <label for="cfgLocalKey">
+                    API Key
+                    <span class="status-pill" id="localKeyStatusPill">Not Set</span>
+                  </label>
+                  <div class="input-with-btn">
+                    <input type="password" id="cfgLocalKey" autocomplete="off" placeholder="Paste sk-or-v1-... key (saved only in this browser)" />
+                    <button class="btn btn-ghost btn-sm" id="btnTestLocalKey" type="button">🔌 Test Key</button>
+                    <button class="btn btn-ghost btn-sm" id="btnClearLocalKey" type="button">Clear</button>
+                  </div>
+                  <small class="field-hint" id="localKeyTestHint">Get a key at <strong>openrouter.ai/keys</strong>. Stored strictly in this browser's <code>localStorage</code>.</small>
                 </div>
                 <div class="form-group">
-                  <label for="cfgTemperature">Temperature: <strong id="tempValueLabel">0.85</strong></label>
-                  <input type="range" id="cfgTemperature" min="0" max="1.6" step="0.05" value="0.85" />
+                  <label for="cfgTemperature">Creativity / Temperature: <strong id="tempValueLabel">0.85</strong></label>
+                  <input type="range" id="cfgTemperature" min="0" max="1.5" step="0.05" value="0.85" />
                 </div>
               </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="settings-section">
+            <legend>
+              <span>Custom Tone &amp; Direction Override (Optional)</span>
+            </legend>
+            <div class="form-group">
+              <textarea
+                id="cfgCustomTone"
+                rows="3"
+                placeholder="Optional: Add your own personal tone, pacing, or boundary instructions here (saved privately in your browser and appended to every turn)..."
+              ></textarea>
             </div>
           </fieldset>
 
@@ -489,6 +523,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261226f"></script>
+  <script type="module" src="./app.js?v=20261226g"></script>
 </body>
 </html>
