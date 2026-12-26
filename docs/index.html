@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Porch Script" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261226g" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261226h" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>Porch Script · Season 1 Table Read</title>
-  <link rel="stylesheet" href="./styles.css?v=20261226g" />
+  <link rel="stylesheet" href="./styles.css?v=20261226h" />
 </head>
 <body>
   <div class="app-shell">
@@ -89,6 +89,9 @@
             </button>
             <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn: Charged close quarters, loaded mechanic innuendo, gravelly voice drops, and romantic sparks.">
               3 · Slow Burn
+            </button>
+            <button class="dial-btn" data-level="4" type="button" title="4 · Custom: Uses your own custom chemistry &amp; preference fields from Settings.">
+              4 · Custom
             </button>
           </div>
 
@@ -333,9 +336,15 @@
                 <input type="text" id="personaCar" placeholder="'93 Jeep Grand Cherokee" />
               </div>
             </div>
-            <div class="form-group">
-              <label for="personaNotes">Moving-In Backstory &amp; Notes</label>
-              <textarea id="personaNotes" rows="2"></textarea>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="personaAppearance">Your Appearance &amp; Vibe (Optional)</label>
+                <textarea id="personaAppearance" rows="2" placeholder="Optional: height, build, style, or details Jim notices..."></textarea>
+              </div>
+              <div class="form-group">
+                <label for="personaNotes">Moving-In Backstory &amp; Notes</label>
+                <textarea id="personaNotes" rows="2"></textarea>
+              </div>
             </div>
           </fieldset>
 
@@ -442,13 +451,48 @@
 
           <fieldset class="settings-section">
             <legend>
-              <span>Custom Tone &amp; Direction Override (Optional)</span>
+              <span>Custom Preferences, Dial 4 &amp; Scene Boundaries (Browser-Local)</span>
             </legend>
             <div class="form-group">
+              <label for="cfgBoundaryMode">Rating &amp; Boundary Mode</label>
+              <select id="cfgBoundaryMode">
+                <option value="standard">Standard Built-In Cap (PG-13 / Fade-to-Black Default)</option>
+                <option value="custom">Custom User-Defined Rules (Removes built-in cap &amp; uses your fields below)</option>
+              </select>
+              <small class="field-hint">Switching to <strong>Custom User-Defined Rules</strong> (or selecting <strong>4 · Custom</strong> on the topbar dial) strips the built-in rating cap so your personal instructions below don't conflict with the base prompt.</small>
+            </div>
+            <div class="form-group">
+              <label for="cfgDial4Prompt">Dial 4 ("4 · Custom") Chemistry Behavior</label>
+              <textarea
+                id="cfgDial4Prompt"
+                rows="3"
+                placeholder="Describe how Jim acts, reacts, and escalates whenever you click '4 · Custom' on the Chemistry Dial..."
+              ></textarea>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="cfgIncludePrefs">Preferences &amp; Elements to Include</label>
+                <textarea
+                  id="cfgIncludePrefs"
+                  rows="3"
+                  placeholder="List specific themes, dynamics, details, or preferences you want woven into scenes..."
+                ></textarea>
+              </div>
+              <div class="form-group">
+                <label for="cfgAvoidPrefs">Hard Limits / Off-Limits</label>
+                <textarea
+                  id="cfgAvoidPrefs"
+                  rows="3"
+                  placeholder="List anything you strictly want kept out of scenes..."
+                ></textarea>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="cfgCustomTone">Writing Style &amp; Pacing Notes</label>
               <textarea
                 id="cfgCustomTone"
-                rows="3"
-                placeholder="Optional: Add your own personal tone, pacing, or boundary instructions here (saved privately in your browser and appended to every turn)..."
+                rows="2"
+                placeholder="Optional: extra notes on pacing, descriptive detail, dialogue length, or tone..."
               ></textarea>
             </div>
           </fieldset>
@@ -523,6 +567,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261226g"></script>
+  <script type="module" src="./app.js?v=20261226h"></script>
 </body>
 </html>

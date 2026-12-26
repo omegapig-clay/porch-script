@@ -7,7 +7,7 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js?v=20261226g";
+} from "./prompts.js?v=20261226h";
 
 const STORAGE_KEYS = {
   config: "porch_script_config_v2",
@@ -70,6 +70,10 @@ function defaultConfig() {
     thinking_level: "minimal",
     local_base_url: "https://openrouter.ai/api/v1",
     local_model: "deepseek/deepseek-chat",
+    boundary_mode: "standard",
+    dial4_prompt: "",
+    include_prefs: "",
+    avoid_prefs: "",
     custom_tone: "",
     temperature: 0.85,
     chemistry_level: 1,
@@ -81,6 +85,7 @@ function defaultConfig() {
       name: "Sam",
       pronouns: "he/him",
       car: "'93 Jeep Grand Cherokee",
+      appearance: "",
       notes:
         "Recently traded Houston/Dallas city noise for a quiet brick house right next door to Jim " +
         "in Medford, arriving solo with a U-Haul trailer hitched behind his '93 Jeep Grand Cherokee.",
@@ -226,14 +231,29 @@ function assembleSystemInstruction(config, scene) {
     ? `${rawName} (NOTE: In this Pilot episode, Jim does NOT know his name yet until he introduces himself in dialogue!)`
     : rawName;
 
-  const personaBlock =
+  const useCustomBoundaries =
+    config.boundary_mode === "custom" || Number(scene.chemistry_level) === 4;
+
+  let basePrompt = (config.system_prompt || DEFAULT_SYSTEM_PROMPT).trim();
+  if (useCustomBoundaries) {
+    basePrompt = basePrompt
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("- **Tone & Rating Boundaries:**"))
+      .join("\n")
+      .trim();
+  }
+
+  let personaBlock =
     "### THE NEIGHBOR (USER'S CHARACTER)\n" +
     `- **Name:** ${nameLine}\n` +
     `- **Pronouns:** ${(p.pronouns || "he/him").trim()}\n` +
-    `- **Vehicle:** ${(p.car || "'93 Jeep Grand Cherokee").trim()}\n` +
-    `- **Backstory:** ${(p.notes || "").trim()}`;
+    `- **Vehicle:** ${(p.car || "'93 Jeep Grand Cherokee").trim()}\n`;
+  if ((p.appearance || "").trim()) {
+    personaBlock += `- **Appearance & Vibe:** ${p.appearance.trim()}\n`;
+  }
+  personaBlock += `- **Backstory:** ${(p.notes || "").trim()}`;
 
-  const blocks = [(config.system_prompt || DEFAULT_SYSTEM_PROMPT).trim(), personaBlock];
+  const blocks = [basePrompt, personaBlock];
 
   const memories = (config.story_memories || []).filter(
     (m) => m.scene_id !== scene.id && (m.summary || "").trim()
@@ -259,9 +279,32 @@ function assembleSystemInstruction(config, scene) {
     sceneLines.push(`- **Current Relationship Stage:** ${stageText}`);
   }
   blocks.push(sceneLines.join("\n"));
-  blocks.push(chem.prompt);
+
+  if (Number(scene.chemistry_level) === 4) {
+    const customDialText =
+      (config.dial4_prompt || "").trim() ||
+      "Follow the user's custom preferences, chemistry direction, and tone notes below while keeping Jim's warm East Texas voice and personality intact.";
+    blocks.push(`### ACTIVE CHEMISTRY DIAL — LEVEL 4: CUSTOM USER CHEMISTRY\n${customDialText}`);
+  } else {
+    let chemPrompt = chem.prompt;
+    if (useCustomBoundaries) {
+      chemPrompt = chemPrompt.replace(/\s*\(keeping strictly non-explicit\)/gi, "");
+    }
+    blocks.push(chemPrompt);
+  }
+
+  const customRuleLines = [];
+  if ((config.include_prefs || "").trim()) {
+    customRuleLines.push(`**Preferences & Elements to Include:**\n${config.include_prefs.trim()}`);
+  }
+  if ((config.avoid_prefs || "").trim()) {
+    customRuleLines.push(`**Hard Limits / Strictly Avoid:**\n${config.avoid_prefs.trim()}`);
+  }
   if ((config.custom_tone || "").trim()) {
-    blocks.push(`### CUSTOM TONE & DIRECTION OVERRIDE\n${config.custom_tone.trim()}`);
+    customRuleLines.push(`**Writing Style & Pacing Notes:**\n${config.custom_tone.trim()}`);
+  }
+  if (customRuleLines.length > 0) {
+    blocks.push(`### USER-DEFINED SCENE PREFERENCES & BOUNDARIES\n${customRuleLines.join("\n\n")}`);
   }
 
   return blocks.join("\n\n");
@@ -652,8 +695,12 @@ function syncChemistryDialUI(level) {
   document.querySelectorAll("#chemistryDial .dial-btn").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.level) === lvl);
   });
-  const directive = CHEMISTRY_DIRECTIVES[lvl] || CHEMISTRY_DIRECTIVES[2];
-  el("chemistryHint").textContent = directive.hint;
+  if (lvl === 4) {
+    el("chemistryHint").textContent = "Dial 4: Custom Preferences Active";
+  } else {
+    const directive = CHEMISTRY_DIRECTIVES[lvl] || CHEMISTRY_DIRECTIVES[2];
+    el("chemistryHint").textContent = directive.hint;
+  }
 }
 
 function setSidebarCollapsed(collapsed) {
@@ -1398,6 +1445,7 @@ function openSettingsModal() {
   el("personaName").value = cfg.persona?.name || "";
   el("personaPronouns").value = cfg.persona?.pronouns || "";
   el("personaCar").value = cfg.persona?.car || "";
+  if (el("personaAppearance")) el("personaAppearance").value = cfg.persona?.appearance || "";
   el("personaNotes").value = cfg.persona?.notes || "";
 
   el("cfgProvider").value = cfg.provider || "openrouter";
@@ -1420,6 +1468,10 @@ function openSettingsModal() {
   el("cfgLocalKey").value = "";
   el("cfgTemperature").value = cfg.temperature ?? 0.85;
   el("tempValueLabel").textContent = Number(cfg.temperature ?? 0.85).toFixed(2);
+  if (el("cfgBoundaryMode")) el("cfgBoundaryMode").value = cfg.boundary_mode || "standard";
+  if (el("cfgDial4Prompt")) el("cfgDial4Prompt").value = cfg.dial4_prompt || "";
+  if (el("cfgIncludePrefs")) el("cfgIncludePrefs").value = cfg.include_prefs || "";
+  if (el("cfgAvoidPrefs")) el("cfgAvoidPrefs").value = cfg.avoid_prefs || "";
   if (el("cfgCustomTone")) el("cfgCustomTone").value = cfg.custom_tone || "";
   el("cfgSystemPrompt").value = cfg.system_prompt || DEFAULT_SYSTEM_PROMPT;
 
@@ -1774,12 +1826,17 @@ function wireEvents() {
           : el("cfgLocalUrl").value.trim(),
       local_model: el("cfgLocalModel").value.trim() || "deepseek/deepseek-chat",
       temperature: Number(el("cfgTemperature").value),
+      boundary_mode: el("cfgBoundaryMode") ? el("cfgBoundaryMode").value : "standard",
+      dial4_prompt: el("cfgDial4Prompt") ? el("cfgDial4Prompt").value.trim() : "",
+      include_prefs: el("cfgIncludePrefs") ? el("cfgIncludePrefs").value.trim() : "",
+      avoid_prefs: el("cfgAvoidPrefs") ? el("cfgAvoidPrefs").value.trim() : "",
       custom_tone: el("cfgCustomTone") ? el("cfgCustomTone").value.trim() : "",
       system_prompt: el("cfgSystemPrompt").value.trim() || DEFAULT_SYSTEM_PROMPT,
       persona: {
         name: el("personaName").value.trim() || "Sam",
         pronouns: el("personaPronouns").value.trim() || "he/him",
         car: el("personaCar").value.trim() || "'93 Jeep Grand Cherokee",
+        appearance: el("personaAppearance") ? el("personaAppearance").value.trim() : "",
         notes: el("personaNotes").value.trim(),
       },
     };
@@ -1918,7 +1975,7 @@ function wireEvents() {
   on("btnGotItInstall", "click", () => el("installModal").classList.add("hidden"));
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=20261226g").catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=20261226h").catch(() => {});
   }
 }
 
