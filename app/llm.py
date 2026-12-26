@@ -10,7 +10,13 @@ import httpx
 from google import genai
 
 from app.models import AppConfig, Scene
-from app.prompts import CHEMISTRY_DIRECTIVES, RECAP_SYSTEM_PROMPT, get_starter_by_id
+from app.prompts import (
+    CHEMISTRY_DIRECTIVES,
+    FILLER_EPISODE_INSTRUCTIONS,
+    RECAP_SYSTEM_PROMPT,
+    SURPRISE_EPISODE_INSTRUCTIONS,
+    get_starter_by_id,
+)
 
 
 class LLMConfigError(Exception):
@@ -90,6 +96,18 @@ def assemble_system_instruction(config: AppConfig, scene: Scene) -> str:
     return "\n\n".join(blocks)
 
 
+def _cold_open_instruction_for_empty_scene(scene: Scene) -> str:
+    if scene.generation_mode == "filler":
+        return FILLER_EPISODE_INSTRUCTIONS
+    if scene.generation_mode == "surprise":
+        return SURPRISE_EPISODE_INSTRUCTIONS
+    return (
+        f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
+        f"{scene.scene_context or scene.title}\n"
+        "Write Jim's opening cold-open action and greeting to start the episode."
+    )
+
+
 def build_gemini_steps(scene: Scene) -> list[dict]:
     """Convert local Scene messages into a valid stateless Gemini Interactions steps list."""
     steps: list[dict] = []
@@ -98,16 +116,7 @@ def build_gemini_steps(scene: Scene) -> list[dict]:
         steps.append(
             {
                 "type": "user_input",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
-                            f"{scene.scene_context or scene.title}\n"
-                            "Write Jim's opening cold-open action and greeting to start the episode."
-                        ),
-                    }
-                ],
+                "content": [{"type": "text", "text": _cold_open_instruction_for_empty_scene(scene)}],
             }
         )
         return steps
@@ -291,11 +300,7 @@ async def _stream_openai_compatible(scene: Scene, config: AppConfig) -> AsyncIte
         messages.append(
             {
                 "role": "user",
-                "content": (
-                    f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
-                    f"{scene.scene_context or scene.title}\n"
-                    "Write Jim's opening cold-open action and greeting to start the episode."
-                ),
+                "content": _cold_open_instruction_for_empty_scene(scene),
             }
         )
     else:

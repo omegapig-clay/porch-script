@@ -26,6 +26,7 @@ from app.prompts import (
     CHEMISTRY_DIRECTIVES,
     DEFAULT_SYSTEM_PROMPT,
     SCENE_STARTERS,
+    get_current_stage_anchor,
     get_next_starter,
     get_starter_by_id,
 )
@@ -135,6 +136,44 @@ def create_app(storage: Storage | None = None) -> FastAPI:
     def create_scene(req: CreateSceneRequest, s: Storage = Depends(get_store)) -> dict:
         cfg = s.load_config()
 
+        if req.starter_id == "filler":
+            anchor = get_current_stage_anchor(cfg.completed_starters)
+            existing_fillers = sum(1 for sc in s.load_all_scenes() if sc.starter_id == "filler")
+            ep_code = req.custom_episode_code or f"{anchor['code']}·F{existing_fillers + 1}"
+            chem = req.chemistry_level or anchor["default_chemistry"]
+            stage = req.anchor_relationship_stage or anchor["relationship_stage"]
+            scene = Scene(
+                episode_code=ep_code,
+                title="Slice-of-Life Filler",
+                slugline="MEDFORD, TX — ROLLING COLD OPEN…",
+                starter_id="filler",
+                generation_mode="filler",
+                relationship_stage=stage,
+                scene_context="",
+                chemistry_level=chem,  # type: ignore[arg-type]
+                messages=[],
+            )
+            s.upsert_scene(scene)
+            return {"scene": scene.model_dump(), "generate_opening": True}
+
+        if req.starter_id == "surprise":
+            ep_num = max(8, len(s.load_all_scenes())) + 1
+            ep_code = req.custom_episode_code or f"S01E{ep_num:02d}"
+            chem = req.chemistry_level or cfg.chemistry_level
+            scene = Scene(
+                episode_code=ep_code,
+                title="Surprise Episode",
+                slugline="MEDFORD, TX — ROLLING COLD OPEN…",
+                starter_id="surprise",
+                generation_mode="surprise",
+                relationship_stage="ONGOING SERIES CONTINUATION: Build organically from the latest 'Previously On...' memories.",
+                scene_context="",
+                chemistry_level=chem,  # type: ignore[arg-type]
+                messages=[],
+            )
+            s.upsert_scene(scene)
+            return {"scene": scene.model_dump(), "generate_opening": True}
+
         if req.starter_id and req.starter_id != "custom":
             starter = get_starter_by_id(req.starter_id)
             if not starter:
@@ -221,7 +260,7 @@ def create_app(storage: Storage | None = None) -> FastAPI:
         scene.recap_summary = summary
         s.upsert_scene(scene)
 
-        if scene.starter_id and scene.starter_id != "custom":
+        if scene.starter_id and scene.starter_id not in ("custom", "filler", "surprise"):
             if scene.starter_id not in cfg.completed_starters:
                 cfg.completed_starters.append(scene.starter_id)
 
@@ -243,7 +282,7 @@ def create_app(storage: Storage | None = None) -> FastAPI:
             cfg.story_memories.append(mem)
 
         s.save_config(cfg)
-        next_starter = get_next_starter(scene.starter_id)
+        next_starter = get_next_starter(scene.starter_id, cfg.completed_starters)
         return {
             "scene": scene.model_dump(),
             "memory": mem.model_dump(),
@@ -309,6 +348,22 @@ def create_app(storage: Storage | None = None) -> FastAPI:
                 if not full_text:
                     raise RuntimeError("Model returned an empty response.")
 
+                if scene.generation_mode in ("filler", "surprise") and not scene.messages:
+                    if "---" in full_text:
+                        header_part, body_part = full_text.split("---", 1)
+                        for line in header_part.splitlines():
+                            if line.upper().startswith("TITLE:"):
+                                parsed_title = line.split(":", 1)[1].strip()
+                                if parsed_title:
+                                    scene.title = parsed_title
+                            elif line.upper().startswith("SLUGLINE:"):
+                                parsed_slug = line.split(":", 1)[1].strip()
+                                if parsed_slug:
+                                    scene.slugline = parsed_slug.upper()
+                        if body_part.strip():
+                            full_text = body_part.strip()
+                    scene.generation_mode = None
+
                 assistant_msg.content = full_text
                 scene.messages.append(assistant_msg)
                 s.upsert_scene(scene)
@@ -316,6 +371,7 @@ def create_app(storage: Storage | None = None) -> FastAPI:
                     {
                         "type": "done",
                         "message": assistant_msg.model_dump(),
+                        "scene": scene.model_dump(),
                         "scene_updated_at": scene.updated_at,
                     }
                 )

@@ -91,6 +91,7 @@ class Scene(BaseModel):
     title: str
     slugline: str
     starter_id: str = "custom"
+    generation_mode: Optional[Literal["filler", "surprise"]] = None
     relationship_stage: str = ""
     scene_context: str = ""
     chemistry_level: ChemistryLevel = 1
@@ -124,6 +125,7 @@ class CreateSceneRequest(BaseModel):
     custom_opening: Optional[str] = None
     generate_opening: bool = False
     chemistry_level: Optional[ChemistryLevel] = None
+    anchor_relationship_stage: Optional[str] = None
 
 
 class UpdateSceneRequest(BaseModel):

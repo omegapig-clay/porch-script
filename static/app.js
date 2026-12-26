@@ -443,7 +443,11 @@ async function startPresetScene(starterId) {
     state.activeScene = res.scene;
     await refreshScenesList();
     renderActiveScene(true);
-    el("chatInput").focus();
+    if (res.generate_opening) {
+      await handleRetake();
+    } else {
+      el("chatInput").focus();
+    }
   } catch (err) {
     showError(err.message);
   }
@@ -477,6 +481,24 @@ function renderStartersGrid() {
   const completedSet = new Set(state.config?.completed_starters || []);
   const startedSet = new Set(state.scenes.map((s) => s.starter_id));
   const firstUnfinished = state.meta.starters.find((s) => !completedSet.has(s.id));
+
+  const fillerCard = document.createElement("button");
+  fillerCard.type = "button";
+  fillerCard.className = "starter-card";
+  fillerCard.innerHTML = `
+    <div>
+      <div class="starter-card-top-badges">
+        <span class="starter-tag">☕ Filler Episode</span>
+        <span class="ep-code-badge">Current Stage</span>
+      </div>
+      <h3>Slice-of-Life Hangout</h3>
+      <div class="starter-slug">NO MAIN PLOT ADVANCEMENT</div>
+      <p class="starter-blurb">Not ready to move the main story forward yet? Gemini invents a cozy everyday 1995 Medford hangout right at your current relationship stage.</p>
+    </div>
+    <div class="starter-cta">☕ Roll Surprise Filler Episode →</div>
+  `;
+  fillerCard.addEventListener("click", () => startPresetScene("filler"));
+  grid.appendChild(fillerCard);
 
   state.meta.starters.forEach((st) => {
     const isDone = completedSet.has(st.id);
@@ -580,7 +602,7 @@ async function triggerAutoRecap() {
   }
 }
 
-async function finalizeWrap(rollNext) {
+async function finalizeWrap(nextAction = "stay") {
   const summary =
     el("wrapRecapText").value.trim() ||
     `- Completed ${state.activeScene.episode_code} (${state.activeScene.title}).`;
@@ -595,8 +617,14 @@ async function finalizeWrap(rollNext) {
     await refreshScenesList();
     el("wrapModal").classList.add("hidden");
 
-    if (rollNext && res.next_starter) {
-      await startPresetScene(res.next_starter.id);
+    if (nextAction === "filler") {
+      await startPresetScene("filler");
+    } else if (nextAction === "next") {
+      if (res.next_starter) {
+        await startPresetScene(res.next_starter.id);
+      } else {
+        await startPresetScene("surprise");
+      }
     } else {
       renderActiveScene(false);
     }
@@ -681,8 +709,9 @@ function wireEvents() {
   el("btnCloseWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
   el("btnCancelWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
   el("btnGenerateRecap").addEventListener("click", triggerAutoRecap);
-  el("btnSaveWrapOnly").addEventListener("click", () => finalizeWrap(false));
-  el("btnSaveAndNextEp").addEventListener("click", () => finalizeWrap(true));
+  el("btnSaveWrapOnly").addEventListener("click", () => finalizeWrap("stay"));
+  el("btnSaveAndFillerEp").addEventListener("click", () => finalizeWrap("filler"));
+  el("btnSaveAndNextEp").addEventListener("click", () => finalizeWrap("next"));
 
   el("btnOpenJournal").addEventListener("click", () => {
     renderJournalList();

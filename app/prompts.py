@@ -68,6 +68,18 @@ SLUGLINE: <INT. or EXT. LOCATION — TIME OF DAY>
 <Jim's opening *stage directions* and spoken cold-open dialogue, 2-3 paragraphs, written strictly as Jim so the player discovers what's happening live in the moment!>"""
 
 
+FILLER_EPISODE_INSTRUCTIONS = """INVENT A COZY SLICE-OF-LIFE "FILLER / BOTTLE EPISODE" COLD OPEN:
+The player wants a relaxed, low-stakes slice-of-life episode right where their relationship CURRENTLY stands—WITHOUT advancing to a major new relationship milestone yet.
+Rules:
+1. Stay strictly anchored to the CURRENT RELATIONSHIP STAGE and Chemistry Dial level provided in the system instructions (do NOT jump ahead or change the status quo).
+2. Honor any details in the "PREVIOUSLY ON..." continuity log, and pick a fresh, everyday 1995 Medford slice-of-life pretext (e.g., borrowing a tool across the fence, grilling burgers, checking tire pressure on the '93 Jeep Grand Cherokee, listening to a ballgame on the garage cassette radio, hardware-store run, porch coffee, fixing a squeaky gate hinge, or sorting random garage clutter).
+3. Output your response in this exact format:
+TITLE: <short 3-6 word sitcom filler episode title>
+SLUGLINE: <INT. or EXT. LOCATION — TIME OF DAY>
+---
+<Jim's opening *stage directions* and spoken cold-open dialogue, 2-3 paragraphs, written strictly as Jim so the player discovers the scene live as it plays out!>"""
+
+
 CHEMISTRY_DIRECTIVES: dict[int, dict[str, str]] = {
     1: {
         "label": "1 · Oblivious Sitcom",
@@ -333,8 +345,23 @@ def get_starter_by_id(starter_id: str) -> SceneStarter | None:
     return None
 
 
-def get_next_starter(current_starter_id: str) -> SceneStarter | None:
+def get_next_starter(current_starter_id: str, completed_starters: list[str] | None = None) -> SceneStarter | None:
     for idx, starter in enumerate(SCENE_STARTERS):
         if starter["id"] == current_starter_id and idx + 1 < len(SCENE_STARTERS):
             return SCENE_STARTERS[idx + 1]
+    if completed_starters is not None:
+        done = set(completed_starters)
+        for starter in SCENE_STARTERS:
+            if starter["id"] not in done:
+                return starter
     return None
+
+
+def get_current_stage_anchor(completed_starters: list[str]) -> SceneStarter:
+    """Return the most recently completed main episode (or Ep 1) to anchor filler episodes."""
+    done = set(completed_starters)
+    last_completed = SCENE_STARTERS[0]
+    for starter in SCENE_STARTERS:
+        if starter["id"] in done:
+            last_completed = starter
+    return last_completed

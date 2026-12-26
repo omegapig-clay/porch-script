@@ -134,6 +134,23 @@ def test_wrap_episode_saves_continuity_and_returns_next_episode(
     assert "ep01_moving_day" in data["config"]["completed_starters"]
     assert len(data["config"]["story_memories"]) == 1
 
+    # Create a slice-of-life Filler Episode after Ep 1 without advancing S01E02
+    filler_resp = isolated_client.post("/api/scenes", json={"starter_id": "filler"})
+    assert filler_resp.status_code == 200
+    filler_data = filler_resp.json()
+    assert filler_data["generate_opening"] is True
+    assert filler_data["scene"]["starter_id"] == "filler"
+    assert filler_data["scene"]["episode_code"] == "S01E01·F1"
+
+    # Wrapping a Filler Episode saves its memory AND still keeps S01E02 as next_starter!
+    filler_wrap = isolated_client.post(
+        f"/api/scenes/{filler_data['scene']['id']}/wrap",
+        json={"manual_summary": "- Borrowed Jim's spirit level to hang bookshelves."},
+    ).json()
+    assert filler_wrap["next_starter"]["code"] == "S01E02"
+    assert "filler" not in filler_wrap["config"]["completed_starters"]
+    assert len(filler_wrap["config"]["story_memories"]) == 2
+
 
 def test_gemini_steps_anchor_cold_open_and_omit_deprecated_temperature() -> None:
     cfg = AppConfig(gemini_model="gemini-4-neon", thinking_level="low", temperature=0.9)

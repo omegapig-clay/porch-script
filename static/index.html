@@ -224,10 +224,13 @@
           </label>
           <textarea id="wrapRecapText" rows="5"></textarea>
         </div>
-        <div class="modal-footer-actions">
+        <div class="modal-footer-actions" style="flex-wrap: wrap;">
           <button class="btn btn-ghost" id="btnCancelWrap" type="button">Cancel</button>
-          <button class="btn btn-ghost" id="btnSaveWrapOnly" type="button">Save Memory &amp; Stay Here</button>
-          <button class="btn btn-primary" id="btnSaveAndNextEp" type="button">Save Memory &amp; Roll Next Episode →</button>
+          <button class="btn btn-ghost" id="btnSaveWrapOnly" type="button">Save &amp; Stay Here</button>
+          <button class="btn btn-ghost" id="btnSaveAndFillerEp" type="button" title="Generate a cozy slice-of-life hangout at your current relationship stage without advancing the main plot yet">
+            ☕ Save &amp; Roll Filler Episode
+          </button>
+          <button class="btn btn-primary" id="btnSaveAndNextEp" type="button">Save &amp; Roll Next Episode →</button>
         </div>
       </div>
     </div>

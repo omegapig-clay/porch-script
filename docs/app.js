@@ -3,6 +3,7 @@
 import {
   CHEMISTRY_DIRECTIVES,
   DEFAULT_SYSTEM_PROMPT,
+  FILLER_EPISODE_INSTRUCTIONS,
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
@@ -31,12 +32,30 @@ function getStarterById(id) {
   return SCENE_STARTERS.find((s) => s.id === id) || null;
 }
 
-function getNextStarter(starterId) {
+function getNextStarter(starterId, completedStarters = null) {
   const idx = SCENE_STARTERS.findIndex((s) => s.id === starterId);
   if (idx >= 0 && idx + 1 < SCENE_STARTERS.length) {
     return SCENE_STARTERS[idx + 1];
   }
+  if (Array.isArray(completedStarters)) {
+    const done = new Set(completedStarters);
+    return SCENE_STARTERS.find((s) => !done.has(s.id)) || null;
+  }
   return null;
+}
+
+function getCurrentStageAnchor() {
+  // If currently inside a main episode, anchor to it; otherwise anchor to the latest completed main episode (or Ep 1)
+  if (state.activeScene) {
+    const direct = getStarterById(state.activeScene.starter_id);
+    if (direct) return direct;
+  }
+  const done = new Set(state.config.completed_starters || []);
+  let anchor = SCENE_STARTERS[0];
+  for (const st of SCENE_STARTERS) {
+    if (done.has(st.id)) anchor = st;
+  }
+  return anchor;
 }
 
 function defaultConfig() {
@@ -238,17 +257,23 @@ function assembleSystemInstruction(config, scene) {
   return blocks.join("\n\n");
 }
 
+function getColdOpenPromptForEmptyScene(scene) {
+  if (scene.is_filler) return FILLER_EPISODE_INSTRUCTIONS;
+  if (scene.is_surprise) return SURPRISE_EPISODE_INSTRUCTIONS;
+  const epCode = scene.episode_code || "EP";
+  return (
+    `[COLD OPEN — ${epCode}: ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
+    "Write Jim's opening cold-open action and greeting to start the episode."
+  );
+}
+
 function buildGeminiSteps(scene) {
   const epCode = scene.episode_code || "EP";
   const steps = [];
   if (!scene.messages || scene.messages.length === 0) {
-    const openingInstruction = scene.is_surprise
-      ? SURPRISE_EPISODE_INSTRUCTIONS
-      : `[COLD OPEN — ${epCode}: ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
-        "Write Jim's opening cold-open action and greeting to start the episode.";
     steps.push({
       type: "user_input",
-      content: [{ type: "text", text: openingInstruction }],
+      content: [{ type: "text", text: getColdOpenPromptForEmptyScene(scene) }],
     });
     return steps;
   }
@@ -437,10 +462,7 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
   if (!scene.messages.length) {
     messages.push({
       role: "user",
-      content: scene.is_surprise
-        ? SURPRISE_EPISODE_INSTRUCTIONS
-        : `[COLD OPEN — ${scene.episode_code}: ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
-          "Write Jim's opening cold-open action and greeting to start the episode.",
+      content: getColdOpenPromptForEmptyScene(scene),
     });
   } else {
     if (scene.messages[0].role === "assistant") {
@@ -840,9 +862,32 @@ async function streamNextTurn() {
             (state.secrets.gemini_api_key || "").trim()
           );
 
+    const expectsGeneratedHeader =
+      (state.activeScene.is_surprise || state.activeScene.is_filler) &&
+      state.activeScene.messages.length === 0;
+
     for await (const delta of generator) {
       accumulated += delta;
-      liveBody.innerHTML = formatScriptContent(accumulated);
+      if (expectsGeneratedHeader) {
+        const divIdx = accumulated.indexOf("---");
+        if (divIdx === -1) {
+          liveBody.innerHTML = `<em class="stage-direction">Setting the scene in Medford…</em>`;
+        } else {
+          const headerBlock = accumulated.slice(0, divIdx);
+          const bodyPreview = accumulated.slice(divIdx + 3).trimStart();
+          const tMatch = headerBlock.match(/TITLE:\s*(.+)/i);
+          const sMatch = headerBlock.match(/SLUGLINE:\s*(.+)/i);
+          if (tMatch?.[1]) el("activeSceneTitle").textContent = tMatch[1].trim();
+          if (sMatch?.[1]) {
+            const cleanSlug = sMatch[1].trim().toUpperCase();
+            el("activeSlugline").textContent = cleanSlug;
+            el("pageSlugline").textContent = `${state.activeScene.episode_code} · ${cleanSlug}`;
+          }
+          liveBody.innerHTML = formatScriptContent(bodyPreview);
+        }
+      } else {
+        liveBody.innerHTML = formatScriptContent(accumulated);
+      }
       scrollStageToBottom();
     }
 
@@ -851,8 +896,8 @@ async function streamNextTurn() {
       throw new Error("Model returned an empty response.");
     }
 
-    // Parse TITLE: / SLUGLINE: header if this was an AI-generated Surprise Episode cold open
-    if (state.activeScene.is_surprise && state.activeScene.messages.length === 0) {
+    // Parse TITLE: / SLUGLINE: header if this was an AI-generated Filler or Surprise cold open
+    if (expectsGeneratedHeader) {
       const dividerIdx = finalReply.indexOf("---");
       if (dividerIdx !== -1) {
         const headerBlock = finalReply.slice(0, dividerIdx);
@@ -864,6 +909,7 @@ async function streamNextTurn() {
         if (bodyBlock) finalReply = bodyBlock;
       }
       state.activeScene.is_surprise = false;
+      state.activeScene.is_filler = false;
     }
 
     state.activeScene.messages.push({
@@ -962,12 +1008,62 @@ async function rollSurpriseNextEpisode() {
   await streamNextTurn();
 }
 
+async function rollFillerEpisode() {
+  const anchor = getCurrentStageAnchor();
+  const fillerCount = state.scenes.filter((s) => s.starter_id === "filler").length + 1;
+  const epCode = `${anchor.code}·F${fillerCount}`;
+  const ts = nowIso();
+  const scn = {
+    id: newId("scn"),
+    episode_code: epCode,
+    title: "Slice-of-Life Filler",
+    slugline: "MEDFORD, TX — ROLLING COLD OPEN…",
+    starter_id: "filler",
+    is_filler: true,
+    relationship_stage: anchor.relationship_stage,
+    scene_context: "",
+    chemistry_level: state.activeScene?.chemistry_level || anchor.default_chemistry || 1,
+    completed: false,
+    recap_summary: "",
+    messages: [],
+    created_at: ts,
+    updated_at: ts,
+  };
+  state.activeScene = scn;
+  persistActiveScene();
+  renderActiveScene(true);
+  await streamNextTurn();
+}
+
 function renderStartersGrid() {
   const grid = el("startersGrid");
   grid.innerHTML = "";
   const completedSet = new Set(state.config.completed_starters || []);
   const startedSet = new Set(state.scenes.map((s) => s.starter_id));
   const firstUnfinished = SCENE_STARTERS.find((s) => !completedSet.has(s.id));
+
+  // Always offer a "Filler Episode (Stay at Current Stage)" card right at the top!
+  const anchor = getCurrentStageAnchor();
+  const fillerCard = document.createElement("button");
+  fillerCard.type = "button";
+  fillerCard.className = "starter-card";
+  fillerCard.innerHTML = `
+    <div>
+      <div class="starter-card-top-badges">
+        <span class="starter-tag">☕ Filler Episode</span>
+        <span class="ep-code-badge">Stage: ${escapeHtml(anchor.code)}</span>
+      </div>
+      <h3>Slice-of-Life Hangout</h3>
+      <div class="starter-slug">NO MAIN PLOT ADVANCEMENT</div>
+      <p class="starter-blurb">Not ready to move the main story forward yet? Gemini invents a cozy everyday 1995 Medford hangout right at your current relationship stage.</p>
+    </div>
+    <div class="starter-cta">☕ Roll Surprise Filler Episode →</div>
+  `;
+  fillerCard.addEventListener("click", async () => {
+    el("newSceneModal").classList.add("hidden");
+    await rollFillerEpisode();
+  });
+  grid.appendChild(fillerCard);
 
   SCENE_STARTERS.forEach((st) => {
     const isDone = completedSet.has(st.id);
@@ -1072,14 +1168,18 @@ async function openWrapModal() {
   el("wrapEpLabel").textContent = `${scn.episode_code || "EP"} · ${scn.title}`;
   el("wrapRecapText").value = scn.recap_summary || "";
 
-  const nextSt = getNextStarter(scn.starter_id);
+  const projectedCompleted = [...(state.config.completed_starters || [])];
+  if (scn.starter_id && !["custom", "filler", "surprise"].includes(scn.starter_id)) {
+    if (!projectedCompleted.includes(scn.starter_id)) projectedCompleted.push(scn.starter_id);
+  }
+  const nextSt = getNextStarter(scn.starter_id, projectedCompleted);
   const nextBtn = el("btnSaveAndNextEp");
   if (nextSt) {
     // Strictly spoiler-free: show ONLY the next episode code (e.g. S01E02), NEVER its title!
-    nextBtn.textContent = `Save Memory & Roll Next Episode (${nextSt.code}) →`;
+    nextBtn.textContent = `Save & Roll Next Episode (${nextSt.code}) →`;
   } else {
     const nextCode = getNextSurpriseEpCode();
-    nextBtn.textContent = `Save Memory & Roll Surprise Episode (${nextCode}) →`;
+    nextBtn.textContent = `Save & Roll Surprise Episode (${nextCode}) →`;
   }
 
   el("wrapModal").classList.remove("hidden");
@@ -1112,7 +1212,7 @@ async function triggerAutoRecap() {
   }
 }
 
-function saveWrappedEpisode(rollNext = false) {
+function saveWrappedEpisode(nextAction = "stay") {
   const scn = state.activeScene;
   if (!scn) return;
   const summary =
@@ -1123,7 +1223,7 @@ function saveWrappedEpisode(rollNext = false) {
   scn.recap_summary = summary;
   persistActiveScene();
 
-  if (scn.starter_id && scn.starter_id !== "custom") {
+  if (scn.starter_id && !["custom", "filler", "surprise"].includes(scn.starter_id)) {
     if (!state.config.completed_starters.includes(scn.starter_id)) {
       state.config.completed_starters.push(scn.starter_id);
     }
@@ -1152,8 +1252,10 @@ function saveWrappedEpisode(rollNext = false) {
 
   el("wrapModal").classList.add("hidden");
 
-  if (rollNext) {
-    const nextSt = getNextStarter(scn.starter_id);
+  if (nextAction === "filler") {
+    rollFillerEpisode();
+  } else if (nextAction === "next") {
+    const nextSt = getNextStarter(scn.starter_id, state.config.completed_starters);
     if (nextSt) {
       state.activeScene = createSceneFromStarter(nextSt.id);
       persistActiveScene();
@@ -1308,8 +1410,9 @@ function wireEvents() {
   el("btnCloseWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
   el("btnCancelWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
   el("btnGenerateRecap").addEventListener("click", triggerAutoRecap);
-  el("btnSaveWrapOnly").addEventListener("click", () => saveWrappedEpisode(false));
-  el("btnSaveAndNextEp").addEventListener("click", () => saveWrappedEpisode(true));
+  el("btnSaveWrapOnly").addEventListener("click", () => saveWrappedEpisode("stay"));
+  el("btnSaveAndFillerEp").addEventListener("click", () => saveWrappedEpisode("filler"));
+  el("btnSaveAndNextEp").addEventListener("click", () => saveWrappedEpisode("next"));
 
   el("btnOpenJournal").addEventListener("click", openJournalModal);
   el("btnCloseJournal").addEventListener("click", () => el("journalModal").classList.add("hidden"));
