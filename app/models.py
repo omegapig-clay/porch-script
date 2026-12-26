@@ -24,12 +24,21 @@ ThemeType = Literal["amber-dark", "cream-script"]
 class PlayerPersona(BaseModel):
     name: str = "Sam"
     pronouns: str = "he/him"
-    car: str = "'87 Buick LeSabre with a stubborn alternator"
+    car: str = "'93 Jeep Grand Cherokee"
     notes: str = (
-        "Lives right next door across the driveway. Has an ongoing barter tab at "
-        "McAllister Auto & Tire because Jim refuses to take cash from a neighbor—"
-        "usually pays him back with homemade food, bakery stops, or lending a hand in the garage."
+        "Recently traded Houston/Dallas city noise for a quiet brick house right next door to Jim "
+        "in Medford, arriving solo with a U-Haul trailer hitched behind his '93 Jeep Grand Cherokee."
     )
+
+
+class StoryMemory(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("mem"))
+    scene_id: Optional[str] = None
+    starter_id: str = "custom"
+    episode_code: str = "EP"
+    title: str
+    summary: str
+    created_at: str = Field(default_factory=utc_now_iso)
 
 
 class AppConfig(BaseModel):
@@ -45,6 +54,8 @@ class AppConfig(BaseModel):
     system_prompt: str = ""
     persona: PlayerPersona = Field(default_factory=PlayerPersona)
     theme: ThemeType = "amber-dark"
+    completed_starters: list[str] = Field(default_factory=list)
+    story_memories: list[StoryMemory] = Field(default_factory=list)
 
 
 class UpdateConfigRequest(BaseModel):
@@ -62,6 +73,8 @@ class UpdateConfigRequest(BaseModel):
     system_prompt: Optional[str] = None
     persona: Optional[PlayerPersona] = None
     theme: Optional[ThemeType] = None
+    completed_starters: Optional[list[str]] = None
+    story_memories: Optional[list[StoryMemory]] = None
 
 
 class Message(BaseModel):
@@ -74,11 +87,15 @@ class Message(BaseModel):
 
 class Scene(BaseModel):
     id: str = Field(default_factory=lambda: new_id("scn"))
+    episode_code: str = "S01E01"
     title: str
     slugline: str
     starter_id: str = "custom"
+    relationship_stage: str = ""
     scene_context: str = ""
-    chemistry_level: ChemistryLevel = 2
+    chemistry_level: ChemistryLevel = 1
+    completed: bool = False
+    recap_summary: str = ""
     messages: list[Message] = Field(default_factory=list)
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
@@ -86,10 +103,12 @@ class Scene(BaseModel):
 
 class SceneSummary(BaseModel):
     id: str
+    episode_code: str
     title: str
     slugline: str
     starter_id: str
     chemistry_level: ChemistryLevel
+    completed: bool
     message_count: int
     preview: str
     created_at: str
@@ -98,6 +117,7 @@ class SceneSummary(BaseModel):
 
 class CreateSceneRequest(BaseModel):
     starter_id: Optional[str] = None
+    custom_episode_code: Optional[str] = None
     custom_title: Optional[str] = None
     custom_slugline: Optional[str] = None
     custom_context: Optional[str] = None
@@ -110,6 +130,12 @@ class UpdateSceneRequest(BaseModel):
     title: Optional[str] = None
     slugline: Optional[str] = None
     chemistry_level: Optional[ChemistryLevel] = None
+    completed: Optional[bool] = None
+    recap_summary: Optional[str] = None
+
+
+class WrapSceneRequest(BaseModel):
+    manual_summary: Optional[str] = None
 
 
 class ChatRequest(BaseModel):

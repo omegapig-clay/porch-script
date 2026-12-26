@@ -1,4 +1,4 @@
-// After Hours in Medford — Frontend Controller (Vanilla ES Module)
+// After Hours in Medford — Local FastAPI Frontend Controller (Spoiler-Free Season 1 Progression)
 
 const CHEMISTRY_HINTS = {
   1: "Dial 1: Totally Oblivious Sitcom",
@@ -16,10 +16,8 @@ const state = {
 
 const el = (id) => document.getElementById(id);
 
-// ---- Formatting: Turn raw text with *stage directions* into Sitcom Script HTML ----
-
 function escapeHtml(str) {
-  return str
+  return String(str || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -34,7 +32,6 @@ function formatScriptContent(rawText) {
       const trimmed = para.trim();
       if (!trimmed) return "";
 
-      // Full-paragraph stage direction wrapped cleanly in single *...*
       if (
         trimmed.startsWith("*") &&
         trimmed.endsWith("*") &&
@@ -45,10 +42,8 @@ function formatScriptContent(rawText) {
         return `<div class="stage-direction-block">${inner}</div>`;
       }
 
-      // Mixed dialogue + inline *stage directions* (including unclosed trailing * during streaming)
       let escaped = escapeHtml(trimmed);
       escaped = escaped.replace(/\*([^*\n]+)\*/g, '<em class="stage-direction">$1</em>');
-      // Handle an in-progress unclosed *action during live token streaming
       const starCount = (escaped.match(/\*/g) || []).length;
       if (starCount % 2 === 1) {
         escaped = escaped.replace(/\*([^*]+)$/, '<em class="stage-direction">$1</em>');
@@ -58,8 +53,6 @@ function formatScriptContent(rawText) {
     })
     .join("");
 }
-
-// ---- API Helpers ----
 
 async function apiJson(url, options = {}) {
   const resp = await fetch(url, {
@@ -88,8 +81,6 @@ function hideError() {
   el("errorBanner").classList.add("hidden");
 }
 
-// ---- Theme & Config UI ----
-
 function applyTheme(theme) {
   const active = theme === "cream-script" ? "cream-script" : "amber-dark";
   document.documentElement.setAttribute("data-theme", active);
@@ -100,9 +91,9 @@ function applyTheme(theme) {
 function syncConfigStatusUI() {
   if (!state.config) return;
   applyTheme(state.config.theme);
-
   const p = state.config.persona || {};
   el("personaChipText").textContent = `Playing as ${p.name || "Sam"} (${p.pronouns || "he/him"})`;
+  el("journalCount").textContent = String((state.config.story_memories || []).length);
 
   const needsGeminiKey =
     state.config.provider === "gemini" && !state.config.has_gemini_key;
@@ -111,14 +102,48 @@ function syncConfigStatusUI() {
 }
 
 function syncChemistryDialUI(level) {
-  const lvl = Number(level) || 2;
+  const lvl = Number(level) || 1;
   document.querySelectorAll("#chemistryDial .dial-btn").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.level) === lvl);
   });
   el("chemistryHint").textContent = CHEMISTRY_HINTS[lvl] || CHEMISTRY_HINTS[2];
 }
 
-// ---- Rendering Episodes Sidebar & Active Script Stage ----
+function setSidebarCollapsed(collapsed) {
+  el("sidebar").classList.toggle("collapsed", collapsed);
+  const showScrim = !collapsed && window.innerWidth <= 740;
+  el("sidebarScrim").classList.toggle("hidden", !showScrim);
+}
+
+function toggleSidebar() {
+  setSidebarCollapsed(!el("sidebar").classList.contains("collapsed"));
+}
+
+function renderPreviouslyOnBanner() {
+  const box = el("previouslyOnBox");
+  const list = el("previouslyOnList");
+  const memories = (state.config?.story_memories || []).filter(
+    (m) => m.scene_id !== state.activeScene?.id && (m.summary || "").trim()
+  );
+
+  if (!memories.length) {
+    box.classList.add("hidden");
+    return;
+  }
+
+  box.classList.remove("hidden");
+  el("previouslyOnCount").textContent = String(memories.length);
+  list.innerHTML = memories
+    .map(
+      (m) => `
+      <li class="previously-on-item">
+        <strong>${escapeHtml(m.episode_code || "EP")} · ${escapeHtml(m.title)}</strong>
+        <div>${escapeHtml(m.summary)}</div>
+      </li>
+    `
+    )
+    .join("");
+}
 
 function renderEpisodeList() {
   const container = el("episodeList");
@@ -130,7 +155,11 @@ function renderEpisodeList() {
     item.className = `episode-item${state.activeScene && state.activeScene.id === scn.id ? " active" : ""}`;
     item.innerHTML = `
       <div class="episode-item-top">
-        <div class="episode-item-title">${escapeHtml(scn.title)}</div>
+        <div class="episode-item-title">
+          <span class="ep-code-badge">${escapeHtml(scn.episode_code || "EP")}</span>
+          ${scn.completed ? `<span class="ep-done-badge">✓ Wrapped</span>` : ""}
+          <div style="margin-top:4px;">${escapeHtml(scn.title)}</div>
+        </div>
         <button class="episode-delete-btn" data-delete-id="${scn.id}" title="Delete episode" type="button">✕</button>
       </div>
       <div class="episode-item-meta">
@@ -144,25 +173,30 @@ function renderEpisodeList() {
       if (e.target.closest("[data-delete-id]")) return;
       loadScene(scn.id);
     });
-    const delBtn = item.querySelector("[data-delete-id]");
-    delBtn.addEventListener("click", async (e) => {
+    item.querySelector("[data-delete-id]").addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!confirm(`Delete scene "${scn.title}"?`)) return;
+      if (!confirm(`Delete episode "${scn.title}"?`)) return;
       await deleteScene(scn.id);
     });
     container.appendChild(item);
   });
 }
 
+function scrollStageToBottom() {
+  const scroller = el("scriptScroll");
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
 function renderActiveScene(scrollToBottom = true) {
   const scn = state.activeScene;
   if (!scn) return;
 
+  el("activeEpCode").textContent = scn.episode_code || "EP";
   el("activeSlugline").textContent = scn.slugline;
   el("activeSceneTitle").textContent = scn.title;
-  el("pageSlugline").textContent = scn.slugline;
-  el("pagePremise").textContent = scn.scene_context || "";
+  el("pageSlugline").textContent = `${scn.episode_code || "EP"} · ${scn.slugline}`;
   syncChemistryDialUI(scn.chemistry_level);
+  renderPreviouslyOnBanner();
 
   const userName = (state.config?.persona?.name || "Sam").toUpperCase();
   const turnsEl = el("turnsContainer");
@@ -174,51 +208,35 @@ function renderActiveScene(scrollToBottom = true) {
 
     const article = document.createElement("article");
     article.className = `script-turn ${isJim ? "turn-jim" : "turn-user"}`;
-    article.dataset.messageId = msg.id;
-
-    const directorHtml =
-      msg.director_note
-        ? `<div class="director-cue-tag">🎬 Director's Note: ${escapeHtml(msg.director_note)}</div>`
-        : "";
+    const directorHtml = msg.director_note
+      ? `<div class="director-cue-tag">🎬 Director's Note: ${escapeHtml(msg.director_note)}</div>`
+      : "";
 
     article.innerHTML = `
       <div class="turn-header">
         <span class="character-cue">${isJim ? "JIM MCALLISTER" : escapeHtml(userName)}</span>
         <div class="turn-actions">
-          ${isLastJim ? `<button class="turn-action-btn" data-retake="${msg.id}" type="button">🎬 Retake</button>` : ""}
-          <button class="turn-action-btn" data-edit="${msg.id}" type="button">Edit</button>
+          ${isLastJim ? `<button class="turn-action-btn" data-retake type="button">🎬 Retake</button>` : ""}
+          <button class="turn-action-btn" data-edit type="button">Edit</button>
         </div>
       </div>
       ${directorHtml}
       <div class="turn-body">${formatScriptContent(msg.content)}</div>
     `;
 
-    const editBtn = article.querySelector("[data-edit]");
-    editBtn.addEventListener("click", () => openInlineEdit(article, msg, idx));
-
+    article.querySelector("[data-edit]").addEventListener("click", () =>
+      openInlineEdit(article, msg)
+    );
     const retakeBtn = article.querySelector("[data-retake]");
-    if (retakeBtn) {
-      retakeBtn.addEventListener("click", () => handleRetake());
-    }
-
+    if (retakeBtn) retakeBtn.addEventListener("click", () => handleRetake());
     turnsEl.appendChild(article);
   });
 
   el("btnRetakeBottom").disabled = state.isStreaming || !scn.messages.length;
-
-  if (scrollToBottom) {
-    scrollStageToBottom();
-  }
+  if (scrollToBottom) scrollStageToBottom();
 }
 
-function scrollStageToBottom() {
-  const scroller = el("scriptScroll");
-  scroller.scrollTop = scroller.scrollHeight;
-}
-
-// ---- Inline Turn Editing ----
-
-function openInlineEdit(article, msg, idx) {
+function openInlineEdit(article, msg) {
   if (state.isStreaming) return;
   const bodyEl = article.querySelector(".turn-body");
   if (article.querySelector(".inline-edit-box")) return;
@@ -241,7 +259,6 @@ function openInlineEdit(article, msg, idx) {
 
   bodyEl.classList.add("hidden");
   article.appendChild(box);
-
   const textarea = box.querySelector("textarea");
   textarea.focus();
 
@@ -254,14 +271,13 @@ function openInlineEdit(article, msg, idx) {
     const updatedText = textarea.value.trim();
     if (!updatedText) return;
     try {
-      const updatedScene = await apiJson(
+      state.activeScene = await apiJson(
         `/api/scenes/${state.activeScene.id}/messages/${msg.id}`,
         {
           method: "PUT",
           body: JSON.stringify({ content: updatedText, truncate_after: false }),
         }
       );
-      state.activeScene = updatedScene;
       await refreshScenesList();
       renderActiveScene(false);
     } catch (err) {
@@ -275,14 +291,13 @@ function openInlineEdit(article, msg, idx) {
       const updatedText = textarea.value.trim();
       if (!updatedText) return;
       try {
-        const updatedScene = await apiJson(
+        state.activeScene = await apiJson(
           `/api/scenes/${state.activeScene.id}/messages/${msg.id}`,
           {
             method: "PUT",
             body: JSON.stringify({ content: updatedText, truncate_after: true }),
           }
         );
-        state.activeScene = updatedScene;
         renderActiveScene(true);
         await handleRetake();
       } catch (err) {
@@ -292,8 +307,6 @@ function openInlineEdit(article, msg, idx) {
   }
 }
 
-// ---- Streaming SSE Handler ----
-
 async function consumeJimStream(url, payload) {
   if (state.isStreaming || !state.activeScene) return;
   hideError();
@@ -301,7 +314,6 @@ async function consumeJimStream(url, payload) {
   el("btnSend").disabled = true;
   el("btnRetakeBottom").disabled = true;
 
-  // Create live streaming turn block for Jim
   const turnsEl = el("turnsContainer");
   const liveArticle = document.createElement("article");
   liveArticle.className = "script-turn turn-jim";
@@ -323,17 +335,7 @@ async function consumeJimStream(url, payload) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-
-    if (!resp.ok) {
-      let errText = `HTTP ${resp.status}`;
-      try {
-        const errData = await resp.json();
-        errText = errData.detail || errText;
-      } catch {
-        // ignore
-      }
-      throw new Error(errText);
-    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -343,50 +345,37 @@ async function consumeJimStream(url, payload) {
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-
       const parts = buffer.split("\n\n");
       buffer = parts.pop() || "";
 
       for (const block of parts) {
-        const line = block
-          .split("\n")
-          .find((l) => l.startsWith("data:"));
+        const line = block.split("\n").find((l) => l.startsWith("data:"));
         if (!line) continue;
-        const jsonStr = line.slice(5).trim();
-        if (!jsonStr) continue;
-
-        const evt = JSON.parse(jsonStr);
+        const evt = JSON.parse(line.slice(5).trim());
         if (evt.type === "delta" && evt.text) {
           accumulated += evt.text;
           liveBody.innerHTML = formatScriptContent(accumulated);
           scrollStageToBottom();
-        } else if (evt.type === "done" && evt.message) {
-          state.activeScene.messages.push(evt.message);
         } else if (evt.type === "error") {
           liveArticle.remove();
           showError(evt.detail || "Failed to generate reply.");
-          if (evt.code === "config_error") {
-            openSettingsModal();
-          }
+          if (evt.code === "config_error") openSettingsModal();
         }
       }
     }
   } catch (err) {
     liveArticle.remove();
-    showError(err.message || "Connection error while streaming response.");
+    showError(err.message || "Connection error while streaming.");
   } finally {
     state.isStreaming = false;
     el("btnSend").disabled = false;
     await refreshScenesList();
-    // Reload canonical scene from server so IDs and edits stay 100% synced
     if (state.activeScene) {
       state.activeScene = await apiJson(`/api/scenes/${state.activeScene.id}`);
       renderActiveScene(true);
     }
   }
 }
-
-// ---- Actions: Send, Retake, Switch Chemistry, Manage Scenes ----
 
 async function handleSend() {
   if (state.isStreaming || !state.activeScene) return;
@@ -397,7 +386,6 @@ async function handleSend() {
   const directorNote = el("directorInput").value.trim();
   const chemLevel = state.activeScene.chemistry_level;
 
-  // Optimistically render user turn right away
   state.activeScene.messages.push({
     id: "temp_user",
     role: "user",
@@ -437,36 +425,21 @@ async function refreshScenesList() {
   renderEpisodeList();
 }
 
-function setSidebarCollapsed(collapsed) {
-  const sb = el("sidebar");
-  sb.classList.toggle("collapsed", collapsed);
-  const showScrim = !collapsed && window.innerWidth <= 740;
-  el("sidebarScrim").classList.toggle("hidden", !showScrim);
-}
-
-function toggleSidebar() {
-  const isCollapsed = el("sidebar").classList.contains("collapsed");
-  setSidebarCollapsed(!isCollapsed);
-}
-
 async function loadScene(sceneId) {
   if (state.isStreaming) return;
   state.activeScene = await apiJson(`/api/scenes/${sceneId}`);
   renderEpisodeList();
   renderActiveScene(true);
-  if (window.innerWidth <= 740) {
-    setSidebarCollapsed(true);
-  }
+  if (window.innerWidth <= 740) setSidebarCollapsed(true);
 }
 
 async function startPresetScene(starterId) {
   try {
-    const chem = state.activeScene?.chemistry_level || state.config?.chemistry_level || 2;
     const res = await apiJson("/api/scenes", {
       method: "POST",
-      body: JSON.stringify({ starter_id: starterId, chemistry_level: chem }),
+      body: JSON.stringify({ starter_id: starterId }),
     });
-    closeNewSceneModal();
+    el("newSceneModal").classList.add("hidden");
     state.activeScene = res.scene;
     await refreshScenesList();
     renderActiveScene(true);
@@ -484,7 +457,7 @@ async function deleteScene(sceneId) {
       if (state.scenes.length > 0) {
         await loadScene(state.scenes[0].id);
       } else {
-        await startPresetScene("saturday_garage");
+        await startPresetScene("ep01_moving_day");
       }
     }
   } catch (err) {
@@ -492,35 +465,166 @@ async function deleteScene(sceneId) {
   }
 }
 
-// ---- Modals: New Scene, Settings, Rename ----
+function getNextStarterLocal(starterId) {
+  const starters = state.meta.starters || [];
+  const idx = starters.findIndex((s) => s.id === starterId);
+  return idx >= 0 && idx + 1 < starters.length ? starters[idx + 1] : null;
+}
 
 function renderStartersGrid() {
   const grid = el("startersGrid");
   grid.innerHTML = "";
+  const completedSet = new Set(state.config?.completed_starters || []);
+  const startedSet = new Set(state.scenes.map((s) => s.starter_id));
+  const firstUnfinished = state.meta.starters.find((s) => !completedSet.has(s.id));
+
   state.meta.starters.forEach((st) => {
+    const isDone = completedSet.has(st.id);
+    const isStarted = startedSet.has(st.id) || st.episode_number === 1;
+    const isRevealed = isDone || isStarted;
+    const isUpNext = firstUnfinished && firstUnfinished.id === st.id;
+    const canLaunch = isRevealed || isUpNext;
+
     const card = document.createElement("button");
     card.type = "button";
-    card.className = "starter-card";
-    card.innerHTML = `
-      <div>
-        <span class="starter-tag">${escapeHtml(st.tag)}</span>
-        <h3>${escapeHtml(st.title)}</h3>
-        <div class="starter-slug">${escapeHtml(st.slugline)}</div>
-        <p class="starter-blurb">${escapeHtml(st.blurb)}</p>
-      </div>
-      <div class="starter-cta">🎬 Roll Cold Open →</div>
-    `;
-    card.addEventListener("click", () => startPresetScene(st.id));
+    card.disabled = !canLaunch;
+    card.className = `starter-card${isUpNext ? " up-next" : ""}${!canLaunch ? " locked-card" : ""}`;
+
+    if (isRevealed) {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">${escapeHtml(st.tag)}</span>
+            ${
+              isDone
+                ? `<span class="ep-done-badge">✓ Wrapped</span>`
+                : `<span class="ep-code-badge">In Progress</span>`
+            }
+          </div>
+          <h3>${escapeHtml(st.code)} · ${escapeHtml(st.title)}</h3>
+          <div class="starter-slug">${escapeHtml(st.slugline)}</div>
+          <p class="starter-blurb">${escapeHtml(st.blurb)}</p>
+        </div>
+        <div class="starter-cta">🎬 Replay ${escapeHtml(st.code)} →</div>
+      `;
+    } else if (isUpNext) {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">Spoiler-Free</span>
+            <span class="ep-code-badge">● Up Next</span>
+          </div>
+          <h3>${escapeHtml(st.code)} · Unaired Episode</h3>
+          <div class="starter-slug">PLOT HIDDEN UNTIL CAMERAS ROLL</div>
+          <p class="starter-blurb">No previews or spoilers—start this episode when you're ready to discover what happens next in Medford.</p>
+        </div>
+        <div class="starter-cta">🎬 Roll Blind Cold Open (${escapeHtml(st.code)}) →</div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">Unplayed</span>
+            <span class="ep-code-badge">🔒 Locked</span>
+          </div>
+          <h3>${escapeHtml(st.code)} · ???</h3>
+          <div class="starter-slug">CLASSIFIED</div>
+          <p class="starter-blurb">Wrap earlier episodes first so your story unfolds in order without spoilers.</p>
+        </div>
+        <div class="starter-cta" style="color:var(--text-faint);">🔒 Unlocks after earlier episodes</div>
+      `;
+    }
+
+    if (canLaunch) {
+      card.addEventListener("click", () => startPresetScene(st.id));
+    }
     grid.appendChild(card);
   });
 }
 
-function openNewSceneModal() {
-  el("newSceneModal").classList.remove("hidden");
+async function openWrapModal() {
+  if (!state.activeScene || state.isStreaming) return;
+  const scn = state.activeScene;
+  el("wrapEpLabel").textContent = `${scn.episode_code || "EP"} · ${scn.title}`;
+  el("wrapRecapText").value = scn.recap_summary || "";
+
+  const nextSt = getNextStarterLocal(scn.starter_id);
+  el("btnSaveAndNextEp").textContent = nextSt
+    ? `Save Memory & Roll Next Episode (${nextSt.code}) →`
+    : "Save Memory & Roll Next Episode →";
+
+  el("wrapModal").classList.remove("hidden");
+  if (!scn.recap_summary && state.config?.has_gemini_key && scn.messages.length > 1) {
+    await triggerAutoRecap();
+  }
 }
 
-function closeNewSceneModal() {
-  el("newSceneModal").classList.add("hidden");
+async function triggerAutoRecap() {
+  const btn = el("btnGenerateRecap");
+  btn.textContent = "⏳ Summarizing…";
+  btn.disabled = true;
+  try {
+    const res = await apiJson(`/api/scenes/${state.activeScene.id}/wrap`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    el("wrapRecapText").value = res.memory.summary;
+    state.activeScene = res.scene;
+    state.config = res.config;
+    syncConfigStatusUI();
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btn.textContent = "✨ Auto-Write with Gemini";
+    btn.disabled = false;
+  }
+}
+
+async function finalizeWrap(rollNext) {
+  const summary =
+    el("wrapRecapText").value.trim() ||
+    `- Completed ${state.activeScene.episode_code} (${state.activeScene.title}).`;
+  try {
+    const res = await apiJson(`/api/scenes/${state.activeScene.id}/wrap`, {
+      method: "POST",
+      body: JSON.stringify({ manual_summary: summary }),
+    });
+    state.activeScene = res.scene;
+    state.config = res.config;
+    syncConfigStatusUI();
+    await refreshScenesList();
+    el("wrapModal").classList.add("hidden");
+
+    if (rollNext && res.next_starter) {
+      await startPresetScene(res.next_starter.id);
+    } else {
+      renderActiveScene(false);
+    }
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function renderJournalList() {
+  const container = el("journalList");
+  const memories = state.config?.story_memories || [];
+  if (!memories.length) {
+    container.innerHTML = `<p style="color:var(--text-muted);">No wrapped episode memories yet.</p>`;
+    return;
+  }
+  container.innerHTML = "";
+  memories.forEach((mem, idx) => {
+    const card = document.createElement("div");
+    card.className = "journal-card";
+    card.dataset.idx = String(idx);
+    card.innerHTML = `
+      <div class="journal-card-head">
+        <span class="journal-card-title">${escapeHtml(mem.episode_code)} · ${escapeHtml(mem.title)}</span>
+      </div>
+      <textarea rows="3" class="journal-mem-text">${escapeHtml(mem.summary)}</textarea>
+    `;
+    container.appendChild(card);
+  });
 }
 
 function syncProviderBlocks() {
@@ -533,31 +637,24 @@ function syncProviderBlocks() {
 function openSettingsModal() {
   const cfg = state.config;
   if (!cfg) return;
-
   el("personaName").value = cfg.persona?.name || "";
   el("personaPronouns").value = cfg.persona?.pronouns || "";
   el("personaCar").value = cfg.persona?.car || "";
   el("personaNotes").value = cfg.persona?.notes || "";
-
   el("cfgProvider").value = cfg.provider || "gemini";
   el("cfgGeminiModel").value = cfg.gemini_model || "gemini-4-neon";
   el("cfgGeminiKey").value = "";
   el("cfgThinkingLevel").value = cfg.thinking_level || "low";
-
   el("cfgLocalUrl").value = cfg.local_base_url || "http://localhost:11434/v1";
   el("cfgLocalModel").value = cfg.local_model || "gemma3:12b";
   el("cfgLocalKey").value = "";
   el("cfgTemperature").value = cfg.temperature ?? 0.85;
   el("tempValueLabel").textContent = Number(cfg.temperature ?? 0.85).toFixed(2);
-
   el("cfgSystemPrompt").value = cfg.system_prompt || "";
 
   const pill = el("geminiKeyStatusPill");
-  if (cfg.gemini_key_source === "ui") {
-    pill.textContent = "Active (Saved in Settings)";
-    pill.className = "status-pill ok";
-  } else if (cfg.gemini_key_source === "env") {
-    pill.textContent = "Active (Loaded from .env)";
+  if (cfg.has_gemini_key) {
+    pill.textContent = `Active (${cfg.gemini_key_source})`;
     pill.className = "status-pill ok";
   } else {
     pill.textContent = "Not Set";
@@ -568,28 +665,49 @@ function openSettingsModal() {
   el("settingsModal").classList.remove("hidden");
 }
 
-function closeSettingsModal() {
-  el("settingsModal").classList.add("hidden");
-}
-
-// ---- Event Listeners & Initialization ----
-
 function wireEvents() {
-  if (window.innerWidth <= 740) {
-    setSidebarCollapsed(true);
-  }
+  if (window.innerWidth <= 740) setSidebarCollapsed(true);
   el("btnToggleSidebar").addEventListener("click", toggleSidebar);
   el("btnCloseSidebar").addEventListener("click", () => setSidebarCollapsed(true));
   el("sidebarScrim").addEventListener("click", () => setSidebarCollapsed(true));
-  window.addEventListener("resize", () => {
-    const collapsed = el("sidebar").classList.contains("collapsed");
-    el("sidebarScrim").classList.toggle("hidden", collapsed || window.innerWidth > 740);
+
+  el("btnNewScene").addEventListener("click", () => {
+    renderStartersGrid();
+    el("newSceneModal").classList.remove("hidden");
+  });
+  el("btnCloseNewScene").addEventListener("click", () => el("newSceneModal").classList.add("hidden"));
+
+  el("btnWrapEpisode").addEventListener("click", openWrapModal);
+  el("btnCloseWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
+  el("btnCancelWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
+  el("btnGenerateRecap").addEventListener("click", triggerAutoRecap);
+  el("btnSaveWrapOnly").addEventListener("click", () => finalizeWrap(false));
+  el("btnSaveAndNextEp").addEventListener("click", () => finalizeWrap(true));
+
+  el("btnOpenJournal").addEventListener("click", () => {
+    renderJournalList();
+    el("journalModal").classList.remove("hidden");
+  });
+  el("btnCloseJournal").addEventListener("click", () => el("journalModal").classList.add("hidden"));
+  el("btnCloseJournalBottom").addEventListener("click", () => el("journalModal").classList.add("hidden"));
+  el("btnSaveJournal").addEventListener("click", async () => {
+    const cards = el("journalList").querySelectorAll(".journal-card");
+    const memories = [...(state.config.story_memories || [])];
+    cards.forEach((card) => {
+      const idx = Number(card.dataset.idx);
+      if (memories[idx]) {
+        memories[idx].summary = card.querySelector(".journal-mem-text").value.trim();
+      }
+    });
+    state.config = await apiJson("/api/config", {
+      method: "PUT",
+      body: JSON.stringify({ story_memories: memories.filter((m) => m.summary) }),
+    });
+    syncConfigStatusUI();
+    renderPreviouslyOnBanner();
+    el("journalModal").classList.add("hidden");
   });
 
-  el("btnNewScene").addEventListener("click", openNewSceneModal);
-  el("btnCloseNewScene").addEventListener("click", closeNewSceneModal);
-
-  // Modal Tabs
   document.querySelectorAll(".modal-tabs .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.tab;
@@ -601,37 +719,29 @@ function wireEvents() {
     });
   });
 
-  // Custom Scene Submit
   el("customSceneForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const customOpening = el("customOpening").value.trim();
-    try {
-      const res = await apiJson("/api/scenes", {
-        method: "POST",
-        body: JSON.stringify({
-          starter_id: "custom",
-          custom_title: el("customTitle").value.trim(),
-          custom_slugline: el("customSlugline").value.trim(),
-          custom_context: el("customContext").value.trim(),
-          custom_opening: customOpening || null,
-          generate_opening: !customOpening,
-          chemistry_level: state.activeScene?.chemistry_level || 2,
-        }),
-      });
-      closeNewSceneModal();
-      el("customSceneForm").reset();
-      state.activeScene = res.scene;
-      await refreshScenesList();
-      renderActiveScene(true);
-      if (res.generate_opening) {
-        await handleRetake();
-      }
-    } catch (err) {
-      showError(err.message);
-    }
+    const res = await apiJson("/api/scenes", {
+      method: "POST",
+      body: JSON.stringify({
+        starter_id: "custom",
+        custom_episode_code: el("customEpCode").value.trim(),
+        custom_title: el("customTitle").value.trim(),
+        custom_slugline: el("customSlugline").value.trim(),
+        custom_context: el("customContext").value.trim(),
+        custom_opening: customOpening || null,
+        generate_opening: !customOpening,
+      }),
+    });
+    el("newSceneModal").classList.add("hidden");
+    el("customSceneForm").reset();
+    state.activeScene = res.scene;
+    await refreshScenesList();
+    renderActiveScene(true);
+    if (res.generate_opening) await handleRetake();
   });
 
-  // Chemistry Dial
   document.querySelectorAll("#chemistryDial .dial-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const level = Number(btn.dataset.level);
@@ -650,7 +760,6 @@ function wireEvents() {
     });
   });
 
-  // Theme Toggle
   el("btnThemeToggle").addEventListener("click", async () => {
     const next =
       document.documentElement.getAttribute("data-theme") === "amber-dark"
@@ -663,12 +772,11 @@ function wireEvents() {
     });
   });
 
-  // Settings Modal
   el("btnOpenSettings").addEventListener("click", openSettingsModal);
   el("btnBannerSettings").addEventListener("click", openSettingsModal);
   el("btnPersonaQuick").addEventListener("click", openSettingsModal);
-  el("btnCloseSettings").addEventListener("click", closeSettingsModal);
-  el("btnCancelSettings").addEventListener("click", closeSettingsModal);
+  el("btnCloseSettings").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
+  el("btnCancelSettings").addEventListener("click", () => el("settingsModal").classList.add("hidden"));
   el("cfgProvider").addEventListener("change", syncProviderBlocks);
   el("cfgTemperature").addEventListener("input", (e) => {
     el("tempValueLabel").textContent = Number(e.target.value).toFixed(2);
@@ -684,9 +792,7 @@ function wireEvents() {
   });
 
   el("btnResetPrompt").addEventListener("click", async () => {
-    if (!confirm("Reset Jim's base system prompt back to the original Medford sitcom default?")) {
-      return;
-    }
+    if (!confirm("Reset Jim's base system prompt back to default?")) return;
     state.config = await apiJson("/api/config/reset-prompt", { method: "POST" });
     el("cfgSystemPrompt").value = state.config.system_prompt;
   });
@@ -704,7 +810,7 @@ function wireEvents() {
       persona: {
         name: el("personaName").value.trim() || "Sam",
         pronouns: el("personaPronouns").value.trim() || "he/him",
-        car: el("personaCar").value.trim() || "'87 Buick LeSabre with a stubborn alternator",
+        car: el("personaCar").value.trim() || "'93 Jeep Grand Cherokee",
         notes: el("personaNotes").value.trim(),
       },
     };
@@ -713,20 +819,15 @@ function wireEvents() {
     const newLocKey = el("cfgLocalKey").value.trim();
     if (newLocKey) payload.local_api_key = newLocKey;
 
-    try {
-      state.config = await apiJson("/api/config", {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      });
-      syncConfigStatusUI();
-      renderActiveScene(false);
-      closeSettingsModal();
-    } catch (err) {
-      showError(err.message);
-    }
+    state.config = await apiJson("/api/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    syncConfigStatusUI();
+    renderActiveScene(false);
+    el("settingsModal").classList.add("hidden");
   });
 
-  // Rename Scene Modal
   el("btnRenameScene").addEventListener("click", () => {
     if (!state.activeScene) return;
     el("renameTitleInput").value = state.activeScene.title;
@@ -737,7 +838,6 @@ function wireEvents() {
   el("btnCancelRename").addEventListener("click", () => el("renameModal").classList.add("hidden"));
   el("renameForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.activeScene) return;
     state.activeScene = await apiJson(`/api/scenes/${state.activeScene.id}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -750,15 +850,13 @@ function wireEvents() {
     renderActiveScene(false);
   });
 
-  // Composer Tools
   el("btnInsertAction").addEventListener("click", () => {
     const ta = el("chatInput");
     const start = ta.selectionStart;
     const end = ta.selectionEnd;
     const val = ta.value;
     if (start !== end) {
-      const selected = val.slice(start, end);
-      ta.value = `${val.slice(0, start)}*${selected}*${val.slice(end)}`;
+      ta.value = `${val.slice(0, start)}*${val.slice(start, end)}*${val.slice(end)}`;
       ta.selectionStart = start + 1;
       ta.selectionEnd = end + 1;
     } else {
@@ -773,9 +871,7 @@ function wireEvents() {
     const bar = el("directorBar");
     bar.classList.toggle("hidden");
     el("btnToggleDirector").classList.toggle("active", !bar.classList.contains("hidden"));
-    if (!bar.classList.contains("hidden")) {
-      el("directorInput").focus();
-    }
+    if (!bar.classList.contains("hidden")) el("directorInput").focus();
   });
 
   el("btnClearDirector").addEventListener("click", () => {
@@ -794,16 +890,9 @@ function wireEvents() {
     }
   });
 
-  el("chatInput").addEventListener("input", () => {
-    const ta = el("chatInput");
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 180)}px`;
-  });
-
   el("btnDismissError").addEventListener("click", hideError);
 
-  // Close modals on backdrop click
-  ["newSceneModal", "settingsModal", "renameModal"].forEach((id) => {
+  ["newSceneModal", "settingsModal", "renameModal", "wrapModal", "journalModal"].forEach((id) => {
     el(id).addEventListener("click", (e) => {
       if (e.target === el(id)) el(id).classList.add("hidden");
     });
@@ -812,26 +901,18 @@ function wireEvents() {
 
 async function init() {
   wireEvents();
-  try {
-    const [meta, config, scenes] = await Promise.all([
-      apiJson("/api/meta"),
-      apiJson("/api/config"),
-      apiJson("/api/scenes"),
-    ]);
-    state.meta = meta;
-    state.config = config;
-    state.scenes = scenes;
-
-    syncConfigStatusUI();
-    renderStartersGrid();
-    renderEpisodeList();
-
-    if (scenes.length > 0) {
-      await loadScene(scenes[0].id);
-    }
-  } catch (err) {
-    showError(`Failed to load app state: ${err.message}`);
-  }
+  const [meta, config, scenes] = await Promise.all([
+    apiJson("/api/meta"),
+    apiJson("/api/config"),
+    apiJson("/api/scenes"),
+  ]);
+  state.meta = meta;
+  state.config = config;
+  state.scenes = scenes;
+  syncConfigStatusUI();
+  renderStartersGrid();
+  renderEpisodeList();
+  if (scenes.length > 0) await loadScene(scenes[0].id);
 }
 
 init();

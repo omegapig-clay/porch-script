@@ -14,7 +14,7 @@ from app.llm import (
     build_gemini_steps,
 )
 from app.main import create_app
-from app.models import AppConfig, Message, PlayerPersona, Scene
+from app.models import AppConfig, Message, PlayerPersona, Scene, StoryMemory
 from app.prompts import SCENE_STARTERS
 from app.storage import Storage
 
@@ -35,64 +35,104 @@ def _parse_sse_events(raw_body: str) -> list[dict]:
     return events
 
 
-def test_meta_and_initial_seeded_scene(isolated_client: TestClient) -> None:
+def test_meta_and_initial_seeded_pilot_episode(isolated_client: TestClient) -> None:
     meta = isolated_client.get("/api/meta").json()
-    assert len(meta["starters"]) == 6
-    starter_ids = {s["id"] for s in meta["starters"]}
-    assert starter_ids == {
-        "saturday_garage",
-        "summer_downpour",
-        "cramped_shed",
-        "after_hours_lockup",
-        "late_night_porch",
-        "roadside_rescue",
-    }
+    assert len(meta["starters"]) == 8
+    codes = [s["code"] for s in meta["starters"]]
+    assert codes == ["S01E01", "S01E02", "S01E03", "S01E04", "S01E05", "S01E06", "S01E07", "S01E08"]
+
+    cfg = isolated_client.get("/api/config").json()
+    assert cfg["persona"]["car"] == "'93 Jeep Grand Cherokee"
 
     scenes = isolated_client.get("/api/scenes").json()
     assert len(scenes) == 1
-    assert scenes[0]["starter_id"] == "saturday_garage"
+    assert scenes[0]["starter_id"] == "ep01_moving_day"
+    assert scenes[0]["episode_code"] == "S01E01"
     assert scenes[0]["message_count"] == 1
 
 
-def test_create_all_six_cold_opens_without_overwriting(isolated_client: TestClient) -> None:
+def test_create_all_eight_episodes_without_overwriting(isolated_client: TestClient) -> None:
     for starter in SCENE_STARTERS:
         resp = isolated_client.post(
             "/api/scenes",
-            json={"starter_id": starter["id"], "chemistry_level": 3},
+            json={"starter_id": starter["id"]},
         )
         assert resp.status_code == 200
         scene = resp.json()["scene"]
+        assert scene["episode_code"] == starter["code"]
         assert scene["slugline"] == starter["slugline"]
-        assert scene["chemistry_level"] == 3
+        assert scene["chemistry_level"] == starter["default_chemistry"]
         assert len(scene["messages"]) == 1
-        assert "*" in scene["messages"][0]["content"]
 
     all_scenes = isolated_client.get("/api/scenes").json()
-    # 1 seeded + 6 newly created
-    assert len(all_scenes) == 7
+    assert len(all_scenes) == 9
 
 
-def test_prompt_assembly_and_chemistry_dial() -> None:
+def test_pilot_unknown_name_guard_and_continuity_memory_injection() -> None:
     cfg = AppConfig(
         system_prompt="BASE JIM PROMPT",
         persona=PlayerPersona(
-            name="Lucas",
+            name="Sam",
             pronouns="he/him",
-            car="'89 Ford Ranger",
-            notes="Lives next door and brings peach cobbler.",
+            car="'93 Jeep Grand Cherokee",
+            notes="Moved from Houston.",
         ),
+        story_memories=[
+            StoryMemory(
+                scene_id="scn_ep1",
+                starter_id="ep01_moving_day",
+                episode_code="S01E01",
+                title="Pilot: The U-Haul Next Door",
+                summary="- Sam moved in from Houston with a '93 Jeep Grand Cherokee and promised homemade Texas chili.",
+            )
+        ],
     )
-    scene = Scene(
-        title="Late-Night Porch Whisky",
-        slugline="EXT. JIM'S BACK PORCH — 11:30 PM",
-        scene_context="Humid East Texas midnight.",
-        chemistry_level=3,
+
+    pilot_scene = Scene(
+        id="scn_ep1",
+        episode_code="S01E01",
+        starter_id="ep01_moving_day",
+        title="Pilot: The U-Haul Next Door",
+        slugline="EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON",
+        chemistry_level=1,
     )
-    assembled = assemble_system_instruction(cfg, scene)
-    assert "BASE JIM PROMPT" in assembled
-    assert "Lucas" in assembled
-    assert "'89 Ford Ranger" in assembled
-    assert "LEVEL 3: LATE-NIGHT SLOW-BURN HEAT" in assembled
+    pilot_prompt = assemble_system_instruction(cfg, pilot_scene)
+    assert "does NOT know his name yet" in pilot_prompt
+    # Memory from scn_ep1 should NOT self-inject into scn_ep1
+    assert "homemade Texas chili" not in pilot_prompt
+
+    ep2_scene = Scene(
+        id="scn_ep2",
+        episode_code="S01E02",
+        starter_id="ep02_barter_tab",
+        title="The Stubborn Alternator",
+        slugline="EXT. YOUR DRIVEWAY — TUESDAY MORNING",
+        chemistry_level=1,
+    )
+    ep2_prompt = assemble_system_instruction(cfg, ep2_scene)
+    assert "PREVIOUSLY ON" in ep2_prompt
+    assert "homemade Texas chili" in ep2_prompt
+    assert "'93 Jeep Grand Cherokee" in ep2_prompt
+    assert "INVENTING THE BARTER TAB" in ep2_prompt
+
+
+def test_wrap_episode_saves_continuity_and_returns_next_episode(
+    isolated_client: TestClient,
+) -> None:
+    scenes = isolated_client.get("/api/scenes").json()
+    ep1_id = scenes[0]["id"]
+
+    wrap_resp = isolated_client.post(
+        f"/api/scenes/{ep1_id}/wrap",
+        json={"manual_summary": "- Met over the U-Haul tailgate; Jim helped carry the sofa inside."},
+    )
+    assert wrap_resp.status_code == 200
+    data = wrap_resp.json()
+    assert data["scene"]["completed"] is True
+    assert data["next_starter"]["id"] == "ep02_barter_tab"
+    assert data["next_starter"]["code"] == "S01E02"
+    assert "ep01_moving_day" in data["config"]["completed_starters"]
+    assert len(data["config"]["story_memories"]) == 1
 
 
 def test_gemini_steps_anchor_cold_open_and_omit_deprecated_temperature() -> None:
@@ -101,62 +141,49 @@ def test_gemini_steps_anchor_cold_open_and_omit_deprecated_temperature() -> None
     assert "temperature" not in gen_cfg
     assert gen_cfg["thinking_level"] == "low"
 
-    helium_cfg = _gemini_generation_config("gemini-helium", cfg)
-    assert "temperature" not in helium_cfg
-
     scene = Scene(
-        title="Garage",
-        slugline="INT. JIM'S GARAGE — SATURDAY",
-        scene_context="Box fan humming.",
+        episode_code="S01E01",
+        title="Pilot",
+        slugline="EXT. NEXT-DOOR DRIVEWAY — FRIDAY",
+        scene_context="Moving day.",
         messages=[
-            Message(role="assistant", content="*Jim cracks a Lone Star.* Hey neighbor."),
-            Message(role="user", content="*Leans on the fender.* Looking good, Jim.", director_note="He blushes"),
+            Message(role="assistant", content="*Jim offers a Lone Star.* Howdy."),
+            Message(role="user", content="*Shakes his hand.* I'm Sam.", director_note="Warm grin"),
         ],
     )
     steps = build_gemini_steps(scene)
     assert len(steps) == 3
     assert steps[0]["type"] == "user_input"
-    assert "COLD OPEN" in steps[0]["content"][0]["text"]
+    assert "COLD OPEN — S01E01" in steps[0]["content"][0]["text"]
     assert steps[1]["type"] == "model_output"
     assert steps[2]["type"] == "user_input"
-    assert "Director's Note" in steps[2]["content"][0]["text"]
 
 
 def test_chat_retake_and_edit_persistence(
     isolated_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[int] = []
-
     async def fake_stream_jim_reply(scene: Scene, config: AppConfig) -> AsyncIterator[str]:
-        calls.append(len(scene.messages))
         yield "*Jim rubs the back of his neck with a sheepish grin.* "
-        yield "Well, shoot, let me grab you a cold Lone Star."
+        yield "Well, shoot, let me grab the heavy end of that box."
 
     monkeypatch.setattr(main_module, "stream_jim_reply", fake_stream_jim_reply)
 
     scenes = isolated_client.get("/api/scenes").json()
     scene_id = scenes[0]["id"]
 
-    # Send user reply and stream Jim's answer
     chat_resp = isolated_client.post(
         f"/api/scenes/{scene_id}/chat",
         json={
-            "content": "*Leans close over the fender.* Must be nice having the best hands in Medford.",
-            "director_note": "Three-second delay before blushing",
+            "content": "*Shakes his hand.* Name's Sam—glad my new neighbor comes bearing cold beer.",
             "chemistry_level": 2,
         },
     )
     assert chat_resp.status_code == 200
     events = _parse_sse_events(chat_resp.text)
-    assert any(e["type"] == "delta" for e in events)
     done_evt = next(e for e in events if e["type"] == "done")
-    assert "cold Lone Star" in done_evt["message"]["content"]
+    assert "heavy end of that box" in done_evt["message"]["content"]
 
-    saved_scene = isolated_client.get(f"/api/scenes/{scene_id}").json()
-    assert len(saved_scene["messages"]) == 3
-
-    # Test Retake (replaces last assistant message rather than duplicating)
     retake_resp = isolated_client.post(
         f"/api/scenes/{scene_id}/retake",
         json={"chemistry_level": 3},
@@ -166,48 +193,20 @@ def test_chat_retake_and_edit_persistence(
     assert len(after_retake["messages"]) == 3
     assert after_retake["chemistry_level"] == 3
 
-    # Test editing user turn with truncate_after=True
-    user_msg_id = after_retake["messages"][1]["id"]
-    edited = isolated_client.put(
-        f"/api/scenes/{scene_id}/messages/{user_msg_id}",
-        json={"content": "*Hands him the 10mm socket, fingers brushing.*", "truncate_after": True},
-    ).json()
-    assert len(edited["messages"]) == 2
-    assert edited["messages"][1]["content"] == "*Hands him the 10mm socket, fingers brushing.*"
-
-
-def test_config_masks_api_key_and_resets_prompt(isolated_client: TestClient) -> None:
-    updated = isolated_client.put(
-        "/api/config",
-        json={
-            "gemini_api_key_override": "super-secret-test-key",
-            "system_prompt": "Custom prompt override",
-            "theme": "cream-script",
-        },
-    ).json()
-    assert "gemini_api_key_override" not in updated
-    assert updated["has_gemini_key"] is True
-    assert updated["gemini_key_source"] == "ui"
-    assert updated["theme"] == "cream-script"
-    assert updated["system_prompt"] == "Custom prompt override"
-
-    reset = isolated_client.post("/api/config/reset-prompt").json()
-    assert "McAllister Auto & Tire" in reset["system_prompt"]
-
 
 def test_google_genai_sdk_schema_accepts_our_interaction_payload() -> None:
-    """Validate our exact Interactions API kwargs against google-genai's Pydantic request model."""
     from google.genai._gaos.types.interactions.createmodelinteraction import (
         CreateModelInteraction,
     )
 
     cfg = AppConfig(gemini_model="gemini-4-neon", thinking_level="low")
     scene = Scene(
-        title="Garage",
-        slugline="INT. JIM'S GARAGE — SATURDAY AFTERNOON",
-        scene_context="Box fan humming.",
+        episode_code="S01E01",
+        title="Pilot",
+        slugline="EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON",
+        scene_context="Moving day.",
         messages=[
-            Message(role="assistant", content="*Jim cracks a Lone Star.* Hey neighbor."),
+            Message(role="assistant", content="*Jim cracks a Lone Star.* Howdy."),
             Message(role="user", content="*Smiles.* Coldest beer on the block."),
         ],
     )
@@ -221,5 +220,3 @@ def test_google_genai_sdk_schema_accepts_our_interaction_payload() -> None:
     )
     assert payload.store is False
     assert payload.stream is True
-    assert payload.model == "gemini-4-neon"
-

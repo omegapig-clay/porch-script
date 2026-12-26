@@ -10,7 +10,7 @@ import httpx
 from google import genai
 
 from app.models import AppConfig, Scene
-from app.prompts import CHEMISTRY_DIRECTIVES
+from app.prompts import CHEMISTRY_DIRECTIVES, RECAP_SYSTEM_PROMPT, get_starter_by_id
 
 
 class LLMConfigError(Exception):
@@ -37,29 +37,57 @@ def resolve_local_api_key(config: AppConfig) -> str:
 def assemble_system_instruction(config: AppConfig, scene: Scene) -> str:
     persona = config.persona
     chemistry = CHEMISTRY_DIRECTIVES.get(scene.chemistry_level, CHEMISTRY_DIRECTIVES[2])
+    starter = get_starter_by_id(scene.starter_id)
+    stage_text = (
+        scene.relationship_stage.strip()
+        or (starter["relationship_stage"] if starter else "")
+    )
 
+    is_pilot = scene.starter_id == "ep01_moving_day"
+    name_line = (
+        f"{persona.name.strip() or 'Sam'} (NOTE: In this Pilot episode, Jim does NOT know his name yet until he introduces himself in dialogue!)"
+        if is_pilot
+        else (persona.name.strip() or "Sam")
+    )
+
+    vehicle_line = persona.car.strip() or "'93 Jeep Grand Cherokee"
     persona_block = (
         "### THE NEIGHBOR (USER'S CHARACTER)\n"
-        f"- **Name:** {persona.name.strip() or 'Sam'}\n"
+        f"- **Name:** {name_line}\n"
         f"- **Pronouns:** {persona.pronouns.strip() or 'he/him'}\n"
-        f"- **Vehicle Jim Works On:** {persona.car.strip() or 'An older sedan with a stubborn alternator'}\n"
-        f"- **Relationship Hook & Backstory:** {persona.notes.strip()}"
+        f"- **Vehicle:** {vehicle_line}\n"
+        f"- **Backstory:** {persona.notes.strip()}"
     )
 
-    scene_block = (
-        "### CURRENT SCENE SETTING\n"
-        f"- **Slugline:** {scene.slugline}\n"
-        f"- **Scene Premise:** {scene.scene_context or scene.title}"
-    )
+    blocks = [config.system_prompt.strip(), persona_block]
 
-    return "\n\n".join(
-        [
-            config.system_prompt.strip(),
-            persona_block,
-            scene_block,
-            chemistry["prompt"],
+    # Inject persistent Season 1 Continuity Journal memories (excluding current scene if re-playing)
+    relevant_memories = [
+        mem for mem in config.story_memories if mem.scene_id != scene.id and mem.summary.strip()
+    ]
+    if relevant_memories:
+        mem_lines = [
+            f"**{mem.episode_code} — {mem.title}:**\n{mem.summary.strip()}"
+            for mem in relevant_memories
         ]
-    )
+        blocks.append(
+            "### PREVIOUSLY ON \"AFTER HOURS IN MEDFORD\" (CONTINUITY MEMORY FROM EARLIER EPISODES)\n"
+            "Remember and organically honor these established events, jokes, favors, and relationship beats:\n\n"
+            + "\n\n".join(mem_lines)
+        )
+
+    scene_lines = [
+        "### CURRENT EPISODE & SCENE SETTING",
+        f"- **Episode:** {scene.episode_code} — {scene.title}",
+        f"- **Slugline:** {scene.slugline}",
+        f"- **Scene Premise:** {scene.scene_context or scene.title}",
+    ]
+    if stage_text:
+        scene_lines.append(f"- **Current Relationship Stage:** {stage_text}")
+    blocks.append("\n".join(scene_lines))
+
+    blocks.append(chemistry["prompt"])
+    return "\n\n".join(blocks)
 
 
 def build_gemini_steps(scene: Scene) -> list[dict]:
@@ -74,9 +102,9 @@ def build_gemini_steps(scene: Scene) -> list[dict]:
                     {
                         "type": "text",
                         "text": (
-                            f"[COLD OPEN — {scene.slugline}]\n"
+                            f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
                             f"{scene.scene_context or scene.title}\n"
-                            "Write Jim's opening cold-open action and greeting to start the scene."
+                            "Write Jim's opening cold-open action and greeting to start the episode."
                         ),
                     }
                 ],
@@ -92,7 +120,7 @@ def build_gemini_steps(scene: Scene) -> list[dict]:
                     {
                         "type": "text",
                         "text": (
-                            f"[COLD OPEN — {scene.slugline}]\n"
+                            f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
                             f"{scene.scene_context or scene.title}"
                         ),
                     }
@@ -106,7 +134,6 @@ def build_gemini_steps(scene: Scene) -> list[dict]:
         if msg.role == "user" and msg.director_note and msg.director_note.strip():
             text = f"[Director's Note for Jim's reaction: {msg.director_note.strip()}]\n{text}"
 
-        # Coalesce adjacent identical step types if manual edits created consecutive turns
         if steps and steps[-1]["type"] == step_type:
             steps[-1]["content"][0]["text"] += f"\n\n{text}"
         else:
@@ -129,6 +156,66 @@ def _gemini_generation_config(model: str, config: AppConfig) -> dict:
     else:
         gen_cfg["temperature"] = config.temperature
     return gen_cfg
+
+
+async def generate_episode_recap(scene: Scene, config: AppConfig) -> str:
+    """Generate a concise 'Previously On...' continuity summary for the Season Journal."""
+    neighbor_name = config.persona.name.strip() or "Sam"
+    transcript_lines = [
+        f"{'JIM' if m.role == 'assistant' else neighbor_name.upper()}: {m.content.strip()}"
+        for m in scene.messages
+    ]
+    prompt_input = (
+        f"Episode: {scene.episode_code} — {scene.title} ({scene.slugline})\n\n"
+        "Transcript:\n" + "\n\n".join(transcript_lines)
+    )
+
+    if config.provider == "openai_compatible":
+        base_url = config.local_base_url.strip().rstrip("/")
+        headers = {"Content-Type": "application/json"}
+        api_key = resolve_local_api_key(config)
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                f"{base_url}/chat/completions",
+                headers=headers,
+                json={
+                    "model": config.local_model.strip() or "gemma3:12b",
+                    "messages": [
+                        {"role": "system", "content": RECAP_SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt_input},
+                    ],
+                    "temperature": 0.4,
+                    "stream": False,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            return (data["choices"][0]["message"]["content"] or "").strip()
+
+    api_key = resolve_gemini_api_key(config)
+    if not api_key:
+        raise LLMConfigError(
+            "Missing GEMINI_API_KEY. Add it in Settings ⚙️ (or write a quick manual recap below)."
+        )
+    model = config.gemini_model.strip() or "gemini-4-neon"
+    gen_config = _gemini_generation_config(model, config)
+
+    def _call() -> str:
+        client = genai.Client(api_key=api_key)
+        kwargs: dict = {
+            "model": model,
+            "system_instruction": RECAP_SYSTEM_PROMPT,
+            "input": prompt_input,
+            "store": False,
+        }
+        if gen_config:
+            kwargs["generation_config"] = gen_config
+        interaction = client.interactions.create(**kwargs)
+        return (interaction.output_text or "").strip()
+
+    return await asyncio.to_thread(_call)
 
 
 async def _stream_gemini(scene: Scene, config: AppConfig) -> AsyncIterator[str]:
@@ -205,9 +292,9 @@ async def _stream_openai_compatible(scene: Scene, config: AppConfig) -> AsyncIte
             {
                 "role": "user",
                 "content": (
-                    f"[COLD OPEN — {scene.slugline}]\n"
+                    f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n"
                     f"{scene.scene_context or scene.title}\n"
-                    "Write Jim's opening cold-open action and greeting to start the scene."
+                    "Write Jim's opening cold-open action and greeting to start the episode."
                 ),
             }
         )
@@ -216,7 +303,7 @@ async def _stream_openai_compatible(scene: Scene, config: AppConfig) -> AsyncIte
             messages.append(
                 {
                     "role": "user",
-                    "content": f"[COLD OPEN — {scene.slugline}]\n{scene.scene_context or scene.title}",
+                    "content": f"[COLD OPEN — {scene.episode_code}: {scene.slugline}]\n{scene.scene_context or scene.title}",
                 }
             )
         for msg in scene.messages:

@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.llm import LLMConfigError, stream_jim_reply
+from app.llm import LLMConfigError, generate_episode_recap, stream_jim_reply
 from app.models import (
     ChatRequest,
     CreateSceneRequest,
@@ -17,10 +17,18 @@ from app.models import (
     Message,
     RetakeRequest,
     Scene,
+    StoryMemory,
     UpdateConfigRequest,
     UpdateSceneRequest,
+    WrapSceneRequest,
 )
-from app.prompts import CHEMISTRY_DIRECTIVES, DEFAULT_SYSTEM_PROMPT, SCENE_STARTERS, get_starter_by_id
+from app.prompts import (
+    CHEMISTRY_DIRECTIVES,
+    DEFAULT_SYSTEM_PROMPT,
+    SCENE_STARTERS,
+    get_next_starter,
+    get_starter_by_id,
+)
 from app.storage import Storage
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -34,8 +42,8 @@ def create_app(storage: Storage | None = None) -> FastAPI:
 
     app = FastAPI(
         title="After Hours in Medford",
-        description="Local 1990s Medford sitcom roleplay chat app featuring Jim McAllister",
-        version="0.1.0",
+        description="Episodic 1995 Medford sitcom roleplay chat app featuring Jim McAllister",
+        version="0.2.0",
     )
     app.state.storage = store
 
@@ -104,6 +112,10 @@ def create_app(storage: Storage | None = None) -> FastAPI:
             cfg.persona = req.persona
         if req.theme is not None:
             cfg.theme = req.theme
+        if req.completed_starters is not None:
+            cfg.completed_starters = req.completed_starters
+        if req.story_memories is not None:
+            cfg.story_memories = req.story_memories
 
         s.save_config(cfg)
         return s.get_public_config()
@@ -122,32 +134,37 @@ def create_app(storage: Storage | None = None) -> FastAPI:
     @app.post("/api/scenes")
     def create_scene(req: CreateSceneRequest, s: Storage = Depends(get_store)) -> dict:
         cfg = s.load_config()
-        chem = req.chemistry_level or cfg.chemistry_level
 
         if req.starter_id and req.starter_id != "custom":
             starter = get_starter_by_id(req.starter_id)
             if not starter:
                 raise HTTPException(status_code=404, detail=f"Unknown scene starter: {req.starter_id}")
+            chem = req.chemistry_level or starter["default_chemistry"]
             scene = Scene(
+                episode_code=starter["code"],
                 title=starter["title"],
                 slugline=starter["slugline"],
                 starter_id=starter["id"],
+                relationship_stage=starter["relationship_stage"],
                 scene_context=starter["scene_context"],
-                chemistry_level=chem,
+                chemistry_level=chem,  # type: ignore[arg-type]
                 messages=[Message(role="assistant", content=starter["opening_message"])],
             )
         else:
-            title = (req.custom_title or "").strip() or "Untitled Medford Scene"
+            chem = req.chemistry_level or cfg.chemistry_level
+            ep_code = (req.custom_episode_code or "").strip().upper() or f"EP{len(s.load_all_scenes()) + 1:02d}"
+            title = (req.custom_title or "").strip() or "Untitled Medford Episode"
             slugline = (req.custom_slugline or "").strip() or "INT. JIM'S GARAGE — EVENING"
             context = (req.custom_context or "").strip() or title
             opening = (req.custom_opening or "").strip()
             messages = [Message(role="assistant", content=opening)] if opening else []
             scene = Scene(
+                episode_code=ep_code,
                 title=title,
                 slugline=slugline.upper(),
                 starter_id="custom",
                 scene_context=context,
-                chemistry_level=chem,
+                chemistry_level=chem,  # type: ignore[arg-type]
                 messages=messages,
             )
 
@@ -172,8 +189,67 @@ def create_app(storage: Storage | None = None) -> FastAPI:
             scene.slugline = req.slugline.strip().upper()
         if req.chemistry_level is not None:
             scene.chemistry_level = req.chemistry_level
+        if req.completed is not None:
+            scene.completed = req.completed
+        if req.recap_summary is not None:
+            scene.recap_summary = req.recap_summary.strip()
         s.upsert_scene(scene)
         return scene.model_dump()
+
+    @app.post("/api/scenes/{scene_id}/wrap")
+    async def wrap_episode(
+        scene_id: str,
+        req: WrapSceneRequest,
+        s: Storage = Depends(get_store),
+    ) -> dict:
+        scene = s.get_scene(scene_id)
+        if not scene:
+            raise HTTPException(status_code=404, detail="Scene not found")
+        cfg = s.load_config()
+
+        if req.manual_summary and req.manual_summary.strip():
+            summary = req.manual_summary.strip()
+        else:
+            try:
+                summary = await generate_episode_recap(scene, cfg)
+            except LLMConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Recap generation failed: {exc}") from exc
+
+        scene.completed = True
+        scene.recap_summary = summary
+        s.upsert_scene(scene)
+
+        if scene.starter_id and scene.starter_id != "custom":
+            if scene.starter_id not in cfg.completed_starters:
+                cfg.completed_starters.append(scene.starter_id)
+
+        existing_idx = next(
+            (i for i, m in enumerate(cfg.story_memories) if m.scene_id == scene.id),
+            None,
+        )
+        mem = StoryMemory(
+            scene_id=scene.id,
+            starter_id=scene.starter_id,
+            episode_code=scene.episode_code,
+            title=scene.title,
+            summary=summary,
+        )
+        if existing_idx is not None:
+            mem.id = cfg.story_memories[existing_idx].id
+            cfg.story_memories[existing_idx] = mem
+        else:
+            cfg.story_memories.append(mem)
+
+        s.save_config(cfg)
+        next_starter = get_next_starter(scene.starter_id)
+        return {
+            "scene": scene.model_dump(),
+            "memory": mem.model_dump(),
+            "config": s.get_public_config(),
+            "next_starter": next_starter,
+        }
 
     @app.delete("/api/scenes/{scene_id}")
     def delete_scene(scene_id: str, s: Storage = Depends(get_store)) -> dict:
@@ -296,7 +372,6 @@ def create_app(storage: Storage | None = None) -> FastAPI:
         if req.chemistry_level is not None:
             scene.chemistry_level = req.chemistry_level
 
-        # Pop trailing assistant reply if present so we regenerate a fresh take
         if scene.messages and scene.messages[-1].role == "assistant":
             scene.messages.pop()
 

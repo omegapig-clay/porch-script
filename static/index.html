@@ -3,12 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>After Hours in Medford · Sitcom Roleplay</title>
+  <title>After Hours in Medford · Season 1 Table Read</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Sidebar: Episodes / Saved Scenes -->
     <div class="sidebar-scrim hidden" id="sidebarScrim"></div>
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand">
@@ -17,23 +16,24 @@
           <button class="icon-btn btn-xs sidebar-close-btn" id="btnCloseSidebar" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">✕</button>
         </div>
         <h1 class="brand-title">After Hours in Medford</h1>
-        <p class="brand-sub">McAllister Auto &amp; Tire · Table Read</p>
+        <p class="brand-sub">Season 1 · Episodic Table Read</p>
       </div>
 
       <div class="sidebar-actions">
         <button class="btn btn-primary btn-block" id="btnNewScene" type="button">
-          <span class="btn-icon">🎬</span> New Scene (Cold Open)
+          <span class="btn-icon">🎬</span> Season 1 Episode Guide
+        </button>
+        <button class="btn btn-ghost btn-sm btn-block" id="btnOpenJournal" type="button">
+          📖 "Previously On…" Journal (<span id="journalCount">0</span>)
         </button>
       </div>
 
       <div class="episodes-header">
-        <span>SAVED EPISODES</span>
+        <span>YOUR EPISODES</span>
         <span class="episode-count" id="episodeCount">0</span>
       </div>
 
-      <div class="episode-list" id="episodeList" role="navigation" aria-label="Saved scenes">
-        <!-- Populated by app.js -->
-      </div>
+      <div class="episode-list" id="episodeList" role="navigation" aria-label="Saved scenes"></div>
 
       <div class="sidebar-footer">
         <button class="persona-chip" id="btnPersonaQuick" type="button" title="Edit your character persona">
@@ -43,78 +43,74 @@
       </div>
     </aside>
 
-    <!-- Main Script Stage -->
     <main class="stage-area">
-      <!-- Top Bar -->
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" id="btnToggleSidebar" type="button" title="Toggle Episodes Drawer" aria-label="Toggle Episodes Drawer">
             ☰
           </button>
           <div class="scene-heading-wrap">
-            <div class="scene-slugline" id="activeSlugline">INT. JIM'S GARAGE — SATURDAY AFTERNOON</div>
+            <div class="scene-slugline" id="activeSlugline">EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON</div>
             <div class="scene-title-row">
-              <span class="scene-title" id="activeSceneTitle">Saturday Afternoon in the Garage</span>
+              <span class="ep-code-badge" id="activeEpCode">S01E01</span>
+              <span class="scene-title" id="activeSceneTitle">Pilot: The U-Haul Next Door</span>
               <button class="link-btn" id="btnRenameScene" type="button" title="Rename scene or slugline">Rename</button>
             </div>
           </div>
         </div>
 
         <div class="topbar-right">
-          <!-- 3-Notch Chemistry Dial -->
           <div class="chemistry-dial" id="chemistryDial" role="group" aria-label="Chemistry Dial">
             <span class="dial-caption">CHEMISTRY</span>
-            <button class="dial-btn" data-level="1" type="button" title="1 · Totally Oblivious Sitcom: Jim chalks every flirt up to friendly buddy ribbin' and answers with earnest mechanic advice.">
+            <button class="dial-btn active" data-level="1" type="button" title="1 · Totally Oblivious Sitcom">
               1 · Oblivious
             </button>
-            <button class="dial-btn active" data-level="2" type="button" title="2 · Flustered & Sparks: The Three-Beat Delay—bold lines hit him 3 seconds late, turning his ears red and sparking accidental charm.">
+            <button class="dial-btn" data-level="2" type="button" title="2 · Flustered & Sparks (Three-Beat Delay)">
               2 · Flustered
             </button>
-            <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn: Charged close quarters, loaded mechanic innuendo, gravelly voice drops, and romantic sparks.">
+            <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn">
               3 · Slow Burn
             </button>
           </div>
 
-          <button class="btn btn-ghost btn-sm" id="btnThemeToggle" type="button" title="Switch between Amber Porch-Light and Cream TV-Script Paper">
+          <button class="btn btn-ghost btn-sm" id="btnThemeToggle" type="button">
             <span id="themeToggleLabel">📜 Script Paper</span>
           </button>
 
           <button class="btn btn-ghost btn-sm settings-trigger" id="btnOpenSettings" type="button">
             ⚙️ Settings
-            <span class="key-warning-dot hidden" id="keyWarningDot" title="GEMINI_API_KEY not set yet"></span>
+            <span class="key-warning-dot hidden" id="keyWarningDot"></span>
           </button>
         </div>
       </header>
 
-      <!-- Missing API Key Banner -->
       <div class="notice-banner hidden" id="apiKeyBanner">
         <div>
-          <strong>Setup Needed:</strong> No <code>GEMINI_API_KEY</code> detected yet. Add it to <code>.env</code> or paste it in Settings to start chatting with Jim.
+          <strong>Setup Needed:</strong> No <code>GEMINI_API_KEY</code> detected yet. Add it to <code>.env</code> or paste it in Settings.
         </div>
         <button class="btn btn-sm btn-primary" id="btnBannerSettings" type="button">Open Settings</button>
       </div>
 
-      <!-- Error Toast Banner -->
       <div class="error-banner hidden" id="errorBanner">
         <span id="errorBannerText"></span>
         <button class="icon-btn" id="btnDismissError" type="button" aria-label="Dismiss">✕</button>
       </div>
 
-      <!-- Script Page Scroll Container -->
       <section class="script-scroll" id="scriptScroll">
         <div class="script-page">
+          <details class="previously-on-box hidden" id="previouslyOnBox">
+            <summary>📺 PREVIOUSLY ON "AFTER HOURS IN MEDFORD"… (<span id="previouslyOnCount">0</span> episodes remembered)</summary>
+            <ul class="previously-on-list" id="previouslyOnList"></ul>
+          </details>
+
           <div class="script-header-card" id="scriptHeaderCard">
-            <div class="script-slug-banner" id="pageSlugline">INT. JIM'S GARAGE — SATURDAY AFTERNOON</div>
-            <p class="script-premise" id="pagePremise"></p>
+            <div class="script-slug-banner" id="pageSlugline">S01E01 · EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON</div>
           </div>
 
-          <div class="turns-container" id="turnsContainer">
-            <!-- Script turns rendered here -->
-          </div>
+          <div class="turns-container" id="turnsContainer"></div>
         </div>
       </section>
 
-      <!-- Composer -->
       <footer class="composer-wrap">
         <div class="composer-card">
           <div class="director-bar hidden" id="directorBar">
@@ -123,25 +119,20 @@
               type="text"
               id="directorInput"
               class="director-input"
-              placeholder="Optional cue for Jim's next beat (e.g., He realizes how close they're standing and loses his train of thought)"
+              placeholder="Optional cue for Jim's next beat"
             />
-            <button class="icon-btn btn-xs" id="btnClearDirector" type="button" title="Clear Director's Note">✕</button>
+            <button class="icon-btn btn-xs" id="btnClearDirector" type="button">✕</button>
           </div>
 
           <div class="composer-toolbar">
             <div class="toolbar-left">
-              <button class="tool-pill" id="btnInsertAction" type="button" title="Wrap selection or insert *stage direction* italics">
-                <em>*Action*</em>
-              </button>
-              <button class="tool-pill" id="btnToggleDirector" type="button" title="Add an out-of-character stage cue for Jim's next response">
-                🎬 Director's Cue
-              </button>
-              <button class="tool-pill" id="btnRetakeBottom" type="button" title="Regenerate Jim's last response">
-                ↻ Retake Last Line
-              </button>
+              <button class="tool-pill" id="btnInsertAction" type="button"><em>*Action*</em></button>
+              <button class="tool-pill" id="btnToggleDirector" type="button">🎬 Director's Cue</button>
+              <button class="tool-pill" id="btnRetakeBottom" type="button">↻ Retake</button>
+              <button class="tool-pill tool-pill-highlight" id="btnWrapEpisode" type="button">⏭ Wrap &amp; Next Episode</button>
             </div>
             <div class="toolbar-right">
-              <span class="chemistry-status-hint" id="chemistryHint">Dial 2: Three-Beat Delay &amp; Sparks</span>
+              <span class="chemistry-status-hint" id="chemistryHint">Dial 1: Totally Oblivious Sitcom</span>
             </div>
           </div>
 
@@ -152,46 +143,44 @@
               rows="2"
               placeholder="Write dialogue and *stage directions in asterisks*... (Enter to send, Shift+Enter for new line)"
             ></textarea>
-            <button class="btn btn-primary send-btn" id="btnSend" type="button">
-              Send
-            </button>
+            <button class="btn btn-primary send-btn" id="btnSend" type="button">Send</button>
           </div>
         </div>
       </footer>
     </main>
   </div>
 
-  <!-- Modal: New Scene / Cold-Open Picker -->
-  <div class="modal-backdrop hidden" id="newSceneModal" role="dialog" aria-modal="true" aria-labelledby="newSceneModalTitle">
+  <!-- Modal: Episode Guide -->
+  <div class="modal-backdrop hidden" id="newSceneModal" role="dialog" aria-modal="true">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
         <div>
-          <div class="brand-badge">COLD OPEN PICKER</div>
-          <h2 id="newSceneModalTitle">Start a New Scene</h2>
-          <p class="modal-subtitle">Your current episode stays saved in the sidebar so you can jump back anytime.</p>
+          <div class="brand-badge">SEASON 1 · SPOILER-FREE EPISODE GUIDE</div>
+          <h2>Episode Guide</h2>
+          <p class="modal-subtitle">Future episodes stay hidden until cameras roll so every cold open plays out as a surprise.</p>
         </div>
-        <button class="icon-btn" id="btnCloseNewScene" type="button" aria-label="Close">✕</button>
+        <button class="icon-btn" id="btnCloseNewScene" type="button">✕</button>
       </div>
 
       <div class="modal-tabs">
-        <button class="tab-btn active" data-tab="presets" id="tabBtnPresets" type="button">Preloaded Medford Cold Opens (6)</button>
-        <button class="tab-btn" data-tab="custom" id="tabBtnCustom" type="button">Write Custom Cold Open</button>
+        <button class="tab-btn active" data-tab="presets" id="tabBtnPresets" type="button">Season 1 Progression</button>
+        <button class="tab-btn" data-tab="custom" id="tabBtnCustom" type="button">Custom Scene</button>
       </div>
 
       <div class="modal-body">
-        <!-- Tab 1: Presets -->
         <div id="tabPresets" class="tab-pane">
-          <div class="starters-grid" id="startersGrid">
-            <!-- Populated from /api/meta -->
-          </div>
+          <div class="starters-grid" id="startersGrid"></div>
         </div>
 
-        <!-- Tab 2: Custom Scene -->
         <div id="tabCustom" class="tab-pane hidden">
           <form id="customSceneForm" class="form-stack">
-            <div class="form-row-2">
+            <div class="form-row-3">
               <div class="form-group">
-                <label for="customTitle">Episode / Scene Title</label>
+                <label for="customEpCode">Episode Code</label>
+                <input type="text" id="customEpCode" placeholder="S01E09" />
+              </div>
+              <div class="form-group">
+                <label for="customTitle">Episode Title</label>
                 <input type="text" id="customTitle" placeholder="e.g., Fixing the Porch Screen" required />
               </div>
               <div class="form-group">
@@ -201,14 +190,14 @@
             </div>
             <div class="form-group">
               <label for="customContext">Scene Setup &amp; Atmosphere</label>
-              <textarea id="customContext" rows="3" placeholder="Describe where you two are, the time of day, weather, and what's happening..."></textarea>
+              <textarea id="customContext" rows="3"></textarea>
             </div>
             <div class="form-group">
               <label for="customOpening">Jim's Opening Line (Optional — leave blank to have Gemini write the cold open)</label>
-              <textarea id="customOpening" rows="3" placeholder="*Jim props the screen door open with his boot and hands you a cold Lone Star...*"></textarea>
+              <textarea id="customOpening" rows="3"></textarea>
             </div>
             <div class="modal-footer-actions">
-              <button class="btn btn-primary" type="submit">🎬 Roll Camera on Custom Scene</button>
+              <button class="btn btn-primary" type="submit">🎬 Roll Camera on Custom Episode</button>
             </div>
           </form>
         </div>
@@ -216,22 +205,68 @@
     </div>
   </div>
 
-  <!-- Modal / Drawer: Settings & Persona Card -->
-  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+  <!-- Modal: Wrap Episode -->
+  <div class="modal-backdrop hidden" id="wrapModal" role="dialog" aria-modal="true">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <div class="brand-badge">END OF EPISODE · CONTINUITY LOG</div>
+          <h2>Wrap Episode &amp; Save Memory</h2>
+          <p class="modal-subtitle">Save key plot points, jokes, and sparks so Jim remembers them in every episode that follows.</p>
+        </div>
+        <button class="icon-btn" id="btnCloseWrap" type="button">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="form-group">
+          <label for="wrapRecapText">
+            <span>"Previously On…" Continuity Recap for <strong id="wrapEpLabel">S01E01</strong></span>
+            <button class="link-btn" id="btnGenerateRecap" type="button">✨ Auto-Write with Gemini</button>
+          </label>
+          <textarea id="wrapRecapText" rows="5"></textarea>
+        </div>
+        <div class="modal-footer-actions">
+          <button class="btn btn-ghost" id="btnCancelWrap" type="button">Cancel</button>
+          <button class="btn btn-ghost" id="btnSaveWrapOnly" type="button">Save Memory &amp; Stay Here</button>
+          <button class="btn btn-primary" id="btnSaveAndNextEp" type="button">Save Memory &amp; Roll Next Episode →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Continuity Journal -->
+  <div class="modal-backdrop hidden" id="journalModal" role="dialog" aria-modal="true">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <div class="brand-badge">CONTINUITY MEMORY</div>
+          <h2>"Previously On…" Season Journal</h2>
+        </div>
+        <button class="icon-btn" id="btnCloseJournal" type="button">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="journal-list" id="journalList"></div>
+        <div class="modal-footer-actions">
+          <button class="btn btn-ghost" id="btnCloseJournalBottom" type="button">Close</button>
+          <button class="btn btn-primary" id="btnSaveJournal" type="button">Save Journal Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
         <div>
           <div class="brand-badge">SHOWRUNNER SETTINGS</div>
-          <h2 id="settingsModalTitle">Persona, Gemini Engine &amp; System Prompt</h2>
+          <h2>Persona, Gemini Engine &amp; System Prompt</h2>
         </div>
-        <button class="icon-btn" id="btnCloseSettings" type="button" aria-label="Close">✕</button>
+        <button class="icon-btn" id="btnCloseSettings" type="button">✕</button>
       </div>
-
       <div class="modal-body">
         <form id="settingsForm" class="form-stack">
-          <!-- Section 1: Your Character Persona Card -->
           <fieldset class="settings-section">
-            <legend>Your Character ("The Neighbor" Persona Card)</legend>
+            <legend>Your Character ("The New Neighbor" Persona Card)</legend>
             <div class="form-row-3">
               <div class="form-group">
                 <label for="personaName">Your Name</label>
@@ -242,17 +277,16 @@
                 <input type="text" id="personaPronouns" placeholder="he/him" />
               </div>
               <div class="form-group">
-                <label for="personaCar">Car on the Barter Tab</label>
-                <input type="text" id="personaCar" placeholder="'87 Buick LeSabre with a stubborn alternator" />
+                <label for="personaCar">Your Ride</label>
+                <input type="text" id="personaCar" placeholder="'93 Jeep Grand Cherokee" />
               </div>
             </div>
             <div class="form-group">
-              <label for="personaNotes">Your Hook &amp; Backstory Notes</label>
+              <label for="personaNotes">Moving-In Backstory &amp; Notes</label>
               <textarea id="personaNotes" rows="2"></textarea>
             </div>
           </fieldset>
 
-          <!-- Section 2: LLM Engine -->
           <fieldset class="settings-section">
             <legend>AI Engine &amp; Credentials</legend>
             <div class="form-row-2">
@@ -260,20 +294,19 @@
                 <label for="cfgProvider">Provider</label>
                 <select id="cfgProvider">
                   <option value="gemini">Google Gemini API (Recommended · store=False)</option>
-                  <option value="openai_compatible">Local / OpenAI-Compatible Endpoint (Ollama, OpenRouter)</option>
+                  <option value="openai_compatible">Local / OpenAI-Compatible Endpoint</option>
                 </select>
               </div>
               <div class="form-group" id="geminiModelGroup">
                 <label for="cfgGeminiModel">Gemini Model</label>
                 <select id="cfgGeminiModel">
-                  <option value="gemini-4-neon">gemini-4-neon (Recommended — vivid character &amp; comedy)</option>
-                  <option value="gemini-helium">gemini-helium (Fast, snappy banter)</option>
-                  <option value="gemini-4-carbon">gemini-4-carbon (Deepest subtext &amp; nuance)</option>
+                  <option value="gemini-4-neon">gemini-4-neon (Recommended)</option>
+                  <option value="gemini-helium">gemini-helium (Fast)</option>
+                  <option value="gemini-4-carbon">gemini-4-carbon (Deepest subtext)</option>
                 </select>
               </div>
             </div>
 
-            <!-- Gemini Specific Controls -->
             <div id="geminiSettingsBlock" class="sub-settings">
               <div class="form-row-2">
                 <div class="form-group">
@@ -282,32 +315,21 @@
                     <span class="status-pill" id="geminiKeyStatusPill">Checking…</span>
                   </label>
                   <div class="input-with-btn">
-                    <input
-                      type="password"
-                      id="cfgGeminiKey"
-                      autocomplete="off"
-                      placeholder="Leave blank to keep existing .env / saved key, or paste new key"
-                    />
-                    <button class="btn btn-ghost btn-sm" id="btnClearSavedKey" type="button" title="Clear UI key override and fall back to .env">
-                      Clear Override
-                    </button>
+                    <input type="password" id="cfgGeminiKey" autocomplete="off" placeholder="Paste override key or leave blank for .env" />
+                    <button class="btn btn-ghost btn-sm" id="btnClearSavedKey" type="button">Clear Override</button>
                   </div>
-                  <small class="field-hint">Private mode enabled: every Gemini request passes <code>store=False</code> so transcripts only live in <code>data/scenes.json</code>.</small>
                 </div>
-
                 <div class="form-group">
-                  <label for="cfgThinkingLevel">Thinking Level (Gemini 4 / Helium)</label>
+                  <label for="cfgThinkingLevel">Thinking Level</label>
                   <select id="cfgThinkingLevel">
-                    <option value="minimal">Minimal (Fastest instant replies)</option>
-                    <option value="low">Low (Recommended balance of speed &amp; comedic wit)</option>
-                    <option value="medium">Medium (Deeper character subtext)</option>
+                    <option value="minimal">Minimal</option>
+                    <option value="low">Low (Recommended)</option>
+                    <option value="medium">Medium</option>
                   </select>
-                  <small class="field-hint">Note: Gemini 4 &amp; Helium models auto-tune sampling temperature internally.</small>
                 </div>
               </div>
             </div>
 
-            <!-- Local / OpenAI-Compatible Controls -->
             <div id="localSettingsBlock" class="sub-settings hidden">
               <div class="form-row-2">
                 <div class="form-group">
@@ -321,8 +343,8 @@
               </div>
               <div class="form-row-2">
                 <div class="form-group">
-                  <label for="cfgLocalKey">Endpoint API Key (Optional for local, required for OpenRouter)</label>
-                  <input type="password" id="cfgLocalKey" autocomplete="off" placeholder="Optional Bearer key" />
+                  <label for="cfgLocalKey">Endpoint API Key</label>
+                  <input type="password" id="cfgLocalKey" autocomplete="off" />
                 </div>
                 <div class="form-group">
                   <label for="cfgTemperature">Temperature: <strong id="tempValueLabel">0.85</strong></label>
@@ -332,15 +354,13 @@
             </div>
           </fieldset>
 
-          <!-- Section 3: System Prompt -->
           <fieldset class="settings-section">
             <legend>
               <span>Jim McAllister Base System Prompt</span>
               <button class="link-btn" id="btnResetPrompt" type="button">↺ Reset to Default</button>
             </legend>
             <div class="form-group">
-              <textarea id="cfgSystemPrompt" rows="11" class="mono-textarea"></textarea>
-              <small class="field-hint">Your Persona Card, current Scene Slugline, and active 3-Notch Chemistry Dial directive are automatically appended below this prompt on each turn.</small>
+              <textarea id="cfgSystemPrompt" rows="9" class="mono-textarea"></textarea>
             </div>
           </fieldset>
 
@@ -354,11 +374,11 @@
   </div>
 
   <!-- Modal: Rename Scene -->
-  <div class="modal-backdrop hidden" id="renameModal" role="dialog" aria-modal="true" aria-labelledby="renameModalTitle">
+  <div class="modal-backdrop hidden" id="renameModal" role="dialog" aria-modal="true">
     <div class="modal-panel modal-sm">
       <div class="modal-header">
-        <h2 id="renameModalTitle">Edit Scene Header</h2>
-        <button class="icon-btn" id="btnCloseRename" type="button" aria-label="Close">✕</button>
+        <h2>Edit Episode Header</h2>
+        <button class="icon-btn" id="btnCloseRename" type="button">✕</button>
       </div>
       <form id="renameForm" class="modal-body form-stack">
         <div class="form-group">

@@ -1,9 +1,11 @@
-// Porch Script — Pure Browser Edition for GitHub Pages (localStorage + Direct Gemini Interactions SSE)
+// Porch Script — Episodic Season 1 Browser Edition (GitHub Pages)
 
 import {
   CHEMISTRY_DIRECTIVES,
   DEFAULT_SYSTEM_PROMPT,
+  RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
+  SURPRISE_EPISODE_INSTRUCTIONS,
 } from "./prompts.js";
 
 const STORAGE_KEYS = {
@@ -25,6 +27,18 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function getStarterById(id) {
+  return SCENE_STARTERS.find((s) => s.id === id) || null;
+}
+
+function getNextStarter(starterId) {
+  const idx = SCENE_STARTERS.findIndex((s) => s.id === starterId);
+  if (idx >= 0 && idx + 1 < SCENE_STARTERS.length) {
+    return SCENE_STARTERS[idx + 1];
+  }
+  return null;
+}
+
 function defaultConfig() {
   return {
     provider: "gemini",
@@ -33,17 +47,18 @@ function defaultConfig() {
     local_base_url: "https://openrouter.ai/api/v1",
     local_model: "google/gemma-3-27b-it",
     temperature: 0.85,
-    chemistry_level: 2,
+    chemistry_level: 1,
     system_prompt: DEFAULT_SYSTEM_PROMPT,
     theme: "amber-dark",
+    completed_starters: [],
+    story_memories: [],
     persona: {
       name: "Sam",
       pronouns: "he/him",
-      car: "'87 Buick LeSabre with a stubborn alternator",
+      car: "'93 Jeep Grand Cherokee",
       notes:
-        "Lives right next door across the driveway. Has an ongoing barter tab at " +
-        "McAllister Auto & Tire because Jim refuses to take cash from a neighbor—" +
-        "usually pays him back with homemade food, bakery stops, or lending a hand in the garage.",
+        "Recently traded Houston/Dallas city noise for a quiet brick house right next door to Jim " +
+        "in Medford, arriving solo with a U-Haul trailer hitched behind his '93 Jeep Grand Cherokee.",
     },
   };
 }
@@ -54,11 +69,25 @@ function loadConfig() {
     if (!raw) return defaultConfig();
     const parsed = JSON.parse(raw);
     const base = defaultConfig();
+    const mergedPersona = { ...base.persona, ...(parsed.persona || {}) };
+
+    // Smooth auto-upgrade if browser still had untouched v1 Buick placeholder
+    if (mergedPersona.car === "'87 Buick LeSabre with a stubborn alternator") {
+      mergedPersona.car = "'93 Jeep Grand Cherokee";
+      mergedPersona.notes = base.persona.notes;
+    }
+
+    const useUpdatedPrompt =
+      !parsed.system_prompt ||
+      !parsed.system_prompt.includes("EPISODIC CONTINUITY");
+
     return {
       ...base,
       ...parsed,
-      system_prompt: (parsed.system_prompt || "").trim() || DEFAULT_SYSTEM_PROMPT,
-      persona: { ...base.persona, ...(parsed.persona || {}) },
+      system_prompt: useUpdatedPrompt ? DEFAULT_SYSTEM_PROMPT : parsed.system_prompt,
+      completed_starters: Array.isArray(parsed.completed_starters) ? parsed.completed_starters : [],
+      story_memories: Array.isArray(parsed.story_memories) ? parsed.story_memories : [],
+      persona: mergedPersona,
     };
   } catch {
     return defaultConfig();
@@ -83,17 +112,20 @@ function saveSecrets(secrets) {
   localStorage.setItem(STORAGE_KEYS.secrets, JSON.stringify(secrets));
 }
 
-function createSceneFromStarter(starterId, chemistryLevel = 2) {
-  const starter =
-    SCENE_STARTERS.find((s) => s.id === starterId) || SCENE_STARTERS[0];
+function createSceneFromStarter(starterId, chemistryOverride = null) {
+  const starter = getStarterById(starterId) || SCENE_STARTERS[0];
   const ts = nowIso();
   return {
     id: newId("scn"),
+    episode_code: starter.code,
     title: starter.title,
     slugline: starter.slugline,
     starter_id: starter.id,
+    relationship_stage: starter.relationship_stage,
     scene_context: starter.scene_context,
-    chemistry_level: chemistryLevel,
+    chemistry_level: chemistryOverride || starter.default_chemistry || 1,
+    completed: false,
+    recap_summary: "",
     messages: [
       {
         id: newId("msg"),
@@ -108,23 +140,33 @@ function createSceneFromStarter(starterId, chemistryLevel = 2) {
   };
 }
 
-function loadScenes(defaultChem = 2) {
+function loadScenes() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.scenes);
     if (!raw) {
-      const seeded = [createSceneFromStarter("saturday_garage", defaultChem)];
+      const seeded = [createSceneFromStarter("ep01_moving_day")];
       saveScenes(seeded);
       return seeded;
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      const seeded = [createSceneFromStarter("saturday_garage", defaultChem)];
+      const seeded = [createSceneFromStarter("ep01_moving_day")];
+      saveScenes(seeded);
+      return seeded;
+    }
+    // If user only had the untouched 1-turn pre-arc garage seed, upgrade cleanly to S01E01 Moving Day Pilot!
+    if (
+      parsed.length === 1 &&
+      parsed[0].starter_id === "saturday_garage" &&
+      parsed[0].messages?.length === 1
+    ) {
+      const seeded = [createSceneFromStarter("ep01_moving_day")];
       saveScenes(seeded);
       return seeded;
     }
     return parsed.sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
   } catch {
-    const seeded = [createSceneFromStarter("saturday_garage", defaultChem)];
+    const seeded = [createSceneFromStarter("ep01_moving_day")];
     saveScenes(seeded);
     return seeded;
   }
@@ -145,45 +187,68 @@ const state = {
   isStreaming: false,
 };
 
-// ---- Prompt & Stateless Steps Assembly ----
+// ---- Prompt, Continuity Memory & Stateless Steps Assembly ----
 
 function assembleSystemInstruction(config, scene) {
   const p = config.persona || {};
   const chem = CHEMISTRY_DIRECTIVES[scene.chemistry_level] || CHEMISTRY_DIRECTIVES[2];
+  const starter = getStarterById(scene.starter_id);
+  const stageText = scene.relationship_stage || starter?.relationship_stage || "";
+  const isPilot = scene.starter_id === "ep01_moving_day";
+  const rawName = (p.name || "Sam").trim();
+  const nameLine = isPilot
+    ? `${rawName} (NOTE: In this Pilot episode, Jim does NOT know his name yet until he introduces himself in dialogue!)`
+    : rawName;
 
   const personaBlock =
     "### THE NEIGHBOR (USER'S CHARACTER)\n" +
-    `- **Name:** ${(p.name || "Sam").trim()}\n` +
+    `- **Name:** ${nameLine}\n` +
     `- **Pronouns:** ${(p.pronouns || "he/him").trim()}\n` +
-    `- **Vehicle Jim Works On:** ${(p.car || "An older sedan with a stubborn alternator").trim()}\n` +
-    `- **Relationship Hook & Backstory:** ${(p.notes || "").trim()}`;
+    `- **Vehicle:** ${(p.car || "'93 Jeep Grand Cherokee").trim()}\n` +
+    `- **Backstory:** ${(p.notes || "").trim()}`;
 
-  const sceneBlock =
-    "### CURRENT SCENE SETTING\n" +
-    `- **Slugline:** ${scene.slugline}\n` +
-    `- **Scene Premise:** ${scene.scene_context || scene.title}`;
+  const blocks = [(config.system_prompt || DEFAULT_SYSTEM_PROMPT).trim(), personaBlock];
 
-  return [
-    (config.system_prompt || DEFAULT_SYSTEM_PROMPT).trim(),
-    personaBlock,
-    sceneBlock,
-    chem.prompt,
-  ].join("\n\n");
+  const memories = (config.story_memories || []).filter(
+    (m) => m.scene_id !== scene.id && (m.summary || "").trim()
+  );
+  if (memories.length > 0) {
+    const memLines = memories.map(
+      (m) => `**${m.episode_code || "EP"} — ${m.title}:**\n${m.summary.trim()}`
+    );
+    blocks.push(
+      '### PREVIOUSLY ON "AFTER HOURS IN MEDFORD" (CONTINUITY MEMORY FROM EARLIER EPISODES)\n' +
+        "Remember and organically honor these established events, jokes, favors, and relationship beats:\n\n" +
+        memLines.join("\n\n")
+    );
+  }
+
+  const sceneLines = [
+    "### CURRENT EPISODE & SCENE SETTING",
+    `- **Episode:** ${scene.episode_code || "EP"} — ${scene.title}`,
+    `- **Slugline:** ${scene.slugline}`,
+    `- **Scene Premise:** ${scene.scene_context || scene.title}`,
+  ];
+  if (stageText) {
+    sceneLines.push(`- **Current Relationship Stage:** ${stageText}`);
+  }
+  blocks.push(sceneLines.join("\n"));
+  blocks.push(chem.prompt);
+
+  return blocks.join("\n\n");
 }
 
 function buildGeminiSteps(scene) {
+  const epCode = scene.episode_code || "EP";
   const steps = [];
   if (!scene.messages || scene.messages.length === 0) {
+    const openingInstruction = scene.is_surprise
+      ? SURPRISE_EPISODE_INSTRUCTIONS
+      : `[COLD OPEN — ${epCode}: ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
+        "Write Jim's opening cold-open action and greeting to start the episode.";
     steps.push({
       type: "user_input",
-      content: [
-        {
-          type: "text",
-          text:
-            `[COLD OPEN — ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
-            "Write Jim's opening cold-open action and greeting to start the scene.",
-        },
-      ],
+      content: [{ type: "text", text: openingInstruction }],
     });
     return steps;
   }
@@ -194,7 +259,7 @@ function buildGeminiSteps(scene) {
       content: [
         {
           type: "text",
-          text: `[COLD OPEN — ${scene.slugline}]\n${scene.scene_context || scene.title}`,
+          text: `[COLD OPEN — ${epCode}: ${scene.slugline}]\n${scene.scene_context || scene.title}`,
         },
       ],
     });
@@ -218,21 +283,87 @@ function buildGeminiSteps(scene) {
   return steps;
 }
 
-async function* streamGeminiBrowser(scene, config, apiKey) {
-  const model = (config.gemini_model || "gemini-4-neon").trim();
+function buildGeminiGenerationConfig(model, config) {
   const modelLower = model.toLowerCase();
-  const generationConfig = {};
   if (
     modelLower.includes("gemini-4") ||
     modelLower.includes("gemini-helium") ||
     modelLower.includes("gemini-3.8") ||
     modelLower.includes("gemini-3.6")
   ) {
-    generationConfig.thinking_level = config.thinking_level || "low";
-  } else {
-    generationConfig.temperature = config.temperature ?? 0.85;
+    return { thinking_level: config.thinking_level || "low" };
+  }
+  return { temperature: config.temperature ?? 0.85 };
+}
+
+async function generateRecapSummaryBrowser(scene, config, secrets) {
+  const neighbor = (config.persona?.name || "Sam").toUpperCase();
+  const transcript = scene.messages
+    .map((m) => `${m.role === "assistant" ? "JIM" : neighbor}: ${(m.content || "").trim()}`)
+    .join("\n\n");
+  const promptInput = `Episode: ${scene.episode_code || "EP"} — ${scene.title} (${scene.slugline})\n\nTranscript:\n${transcript}`;
+
+  if (config.provider === "openai_compatible") {
+    const baseUrl = (config.local_base_url || "").trim().replace(/\/+$/, "");
+    const headers = { "Content-Type": "application/json" };
+    if (secrets.local_api_key) headers.Authorization = `Bearer ${secrets.local_api_key.trim()}`;
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: (config.local_model || "google/gemma-3-27b-it").trim(),
+        messages: [
+          { role: "system", content: RECAP_SYSTEM_PROMPT },
+          { role: "user", content: promptInput },
+        ],
+        temperature: 0.4,
+        stream: false,
+      }),
+    });
+    if (!resp.ok) throw new Error(`Recap HTTP ${resp.status}`);
+    const data = await resp.json();
+    return (data.choices?.[0]?.message?.content || "").trim();
   }
 
+  const apiKey = (secrets.gemini_api_key || "").trim();
+  if (!apiKey) {
+    throw new Error("Paste your GEMINI_API_KEY in Settings (or type a quick manual recap below).");
+  }
+  const model = (config.gemini_model || "gemini-4-neon").trim();
+  const resp = await fetch(GEMINI_INTERACTIONS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify({
+      model,
+      system_instruction: RECAP_SYSTEM_PROMPT,
+      input: promptInput,
+      generation_config: buildGeminiGenerationConfig(model, config),
+      store: false,
+    }),
+  });
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error(`Gemini recap error (${resp.status}): ${txt.slice(0, 180)}`);
+  }
+  const data = await resp.json();
+  if (data.output_text) return data.output_text.trim();
+  const steps = data.steps || [];
+  const textParts = [];
+  for (const st of steps) {
+    if (st.type === "model_output") {
+      for (const part of st.content || []) {
+        if (part.type === "text" && part.text) textParts.push(part.text);
+      }
+    }
+  }
+  return textParts.join("").trim();
+}
+
+async function* streamGeminiBrowser(scene, config, apiKey) {
+  const model = (config.gemini_model || "gemini-4-neon").trim();
   const resp = await fetch(GEMINI_INTERACTIONS_URL, {
     method: "POST",
     headers: {
@@ -244,7 +375,7 @@ async function* streamGeminiBrowser(scene, config, apiKey) {
       model,
       system_instruction: assembleSystemInstruction(config, scene),
       input: buildGeminiSteps(scene),
-      generation_config: generationConfig,
+      generation_config: buildGeminiGenerationConfig(model, config),
       stream: true,
       store: false,
     }),
@@ -306,15 +437,16 @@ async function* streamOpenAICompatibleBrowser(scene, config, apiKey) {
   if (!scene.messages.length) {
     messages.push({
       role: "user",
-      content:
-        `[COLD OPEN — ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
-        "Write Jim's opening cold-open action and greeting to start the scene.",
+      content: scene.is_surprise
+        ? SURPRISE_EPISODE_INSTRUCTIONS
+        : `[COLD OPEN — ${scene.episode_code}: ${scene.slugline}]\n${scene.scene_context || scene.title}\n` +
+          "Write Jim's opening cold-open action and greeting to start the episode.",
     });
   } else {
     if (scene.messages[0].role === "assistant") {
       messages.push({
         role: "user",
-        content: `[COLD OPEN — ${scene.slugline}]\n${scene.scene_context || scene.title}`,
+        content: `[COLD OPEN — ${scene.episode_code}: ${scene.slugline}]\n${scene.scene_context || scene.title}`,
       });
     }
     for (const msg of scene.messages) {
@@ -434,6 +566,7 @@ function syncConfigStatusUI() {
   applyTheme(state.config.theme);
   const p = state.config.persona || {};
   el("personaChipText").textContent = `Playing as ${p.name || "Sam"} (${p.pronouns || "he/him"})`;
+  el("journalCount").textContent = String((state.config.story_memories || []).length);
 
   const hasGeminiKey = Boolean((state.secrets.gemini_api_key || "").trim());
   const needsKey = state.config.provider === "gemini" && !hasGeminiKey;
@@ -442,7 +575,7 @@ function syncConfigStatusUI() {
 }
 
 function syncChemistryDialUI(level) {
-  const lvl = Number(level) || 2;
+  const lvl = Number(level) || 1;
   document.querySelectorAll("#chemistryDial .dial-btn").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.level) === lvl);
   });
@@ -471,6 +604,32 @@ function persistActiveScene() {
   renderEpisodeList();
 }
 
+function renderPreviouslyOnBanner() {
+  const box = el("previouslyOnBox");
+  const list = el("previouslyOnList");
+  const memories = (state.config.story_memories || []).filter(
+    (m) => m.scene_id !== state.activeScene?.id && (m.summary || "").trim()
+  );
+
+  if (!memories.length) {
+    box.classList.add("hidden");
+    return;
+  }
+
+  box.classList.remove("hidden");
+  el("previouslyOnCount").textContent = String(memories.length);
+  list.innerHTML = memories
+    .map(
+      (m) => `
+      <li class="previously-on-item">
+        <strong>${escapeHtml(m.episode_code || "EP")} · ${escapeHtml(m.title)}</strong>
+        <div>${escapeHtml(m.summary)}</div>
+      </li>
+    `
+    )
+    .join("");
+}
+
 function renderEpisodeList() {
   const container = el("episodeList");
   el("episodeCount").textContent = String(state.scenes.length);
@@ -481,21 +640,25 @@ function renderEpisodeList() {
       scn.messages && scn.messages.length
         ? scn.messages[scn.messages.length - 1].content
         : scn.scene_context || scn.slugline;
-    const cleanPreview = lastText.replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 96);
+    const cleanPreview = lastText.replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 92);
 
     const item = document.createElement("div");
     item.className = `episode-item${state.activeScene?.id === scn.id ? " active" : ""}`;
     item.innerHTML = `
       <div class="episode-item-top">
-        <div class="episode-item-title">${escapeHtml(scn.title)}</div>
+        <div class="episode-item-title">
+          <span class="ep-code-badge">${escapeHtml(scn.episode_code || "EP")}</span>
+          ${scn.completed ? `<span class="ep-done-badge">✓ Wrapped</span>` : ""}
+          <div style="margin-top:4px;">${escapeHtml(scn.title)}</div>
+        </div>
         <button class="episode-delete-btn" data-delete-id="${scn.id}" title="Delete episode" type="button">✕</button>
       </div>
       <div class="episode-item-meta">
-        <span>Dial ${scn.chemistry_level || 2}</span>
+        <span>Dial ${scn.chemistry_level || 1}</span>
         <span>·</span>
         <span>${scn.messages.length} ${scn.messages.length === 1 ? "turn" : "turns"}</span>
       </div>
-      <div class="episode-item-preview">${escapeHtml(cleanPreview)}${lastText.length > 96 ? "…" : ""}</div>
+      <div class="episode-item-preview">${escapeHtml(cleanPreview)}${lastText.length > 92 ? "…" : ""}</div>
     `;
     item.addEventListener("click", (e) => {
       if (e.target.closest("[data-delete-id]")) return;
@@ -507,10 +670,10 @@ function renderEpisodeList() {
     });
     item.querySelector("[data-delete-id]").addEventListener("click", (e) => {
       e.stopPropagation();
-      if (!confirm(`Delete scene "${scn.title}"?`)) return;
+      if (!confirm(`Delete episode "${scn.title}"?`)) return;
       state.scenes = state.scenes.filter((s) => s.id !== scn.id);
       if (!state.scenes.length) {
-        state.scenes = [createSceneFromStarter("saturday_garage", state.config.chemistry_level)];
+        state.scenes = [createSceneFromStarter("ep01_moving_day")];
       }
       saveScenes(state.scenes);
       if (state.activeScene?.id === scn.id) {
@@ -532,11 +695,12 @@ function renderActiveScene(scrollToBottom = true) {
   const scn = state.activeScene;
   if (!scn) return;
 
+  el("activeEpCode").textContent = scn.episode_code || "EP";
   el("activeSlugline").textContent = scn.slugline;
   el("activeSceneTitle").textContent = scn.title;
-  el("pageSlugline").textContent = scn.slugline;
-  el("pagePremise").textContent = scn.scene_context || "";
+  el("pageSlugline").textContent = `${scn.episode_code || "EP"} · ${scn.slugline}`;
   syncChemistryDialUI(scn.chemistry_level);
+  renderPreviouslyOnBanner();
 
   const userName = (state.config.persona?.name || "Sam").toUpperCase();
   const turnsEl = el("turnsContainer");
@@ -682,9 +846,24 @@ async function streamNextTurn() {
       scrollStageToBottom();
     }
 
-    const finalReply = accumulated.trim();
+    let finalReply = accumulated.trim();
     if (!finalReply) {
       throw new Error("Model returned an empty response.");
+    }
+
+    // Parse TITLE: / SLUGLINE: header if this was an AI-generated Surprise Episode cold open
+    if (state.activeScene.is_surprise && state.activeScene.messages.length === 0) {
+      const dividerIdx = finalReply.indexOf("---");
+      if (dividerIdx !== -1) {
+        const headerBlock = finalReply.slice(0, dividerIdx);
+        const bodyBlock = finalReply.slice(dividerIdx + 3).trim();
+        const titleMatch = headerBlock.match(/TITLE:\s*(.+)/i);
+        const slugMatch = headerBlock.match(/SLUGLINE:\s*(.+)/i);
+        if (titleMatch?.[1]) state.activeScene.title = titleMatch[1].trim();
+        if (slugMatch?.[1]) state.activeScene.slugline = slugMatch[1].trim().toUpperCase();
+        if (bodyBlock) finalReply = bodyBlock;
+      }
+      state.activeScene.is_surprise = false;
     }
 
     state.activeScene.messages.push({
@@ -744,36 +923,286 @@ async function handleRetake() {
   await streamNextTurn();
 }
 
-// ---- Modals & Backup Import/Export ----
+// ---- Season 1 Episode Guide, Wrap Episode & Continuity Journal ----
+
+function getNextSurpriseEpCode() {
+  const nums = state.scenes
+    .map((s) => {
+      const m = String(s.episode_code || "").match(/E(\d+)/i);
+      return m ? Number(m[1]) : 0;
+    })
+    .filter((n) => n > 0);
+  const nextNum = Math.max(8, ...nums) + 1;
+  return `S01E${String(nextNum).padStart(2, "0")}`;
+}
+
+async function rollSurpriseNextEpisode() {
+  const epCode = getNextSurpriseEpCode();
+  const ts = nowIso();
+  const scn = {
+    id: newId("scn"),
+    episode_code: epCode,
+    title: "Surprise Episode",
+    slugline: "MEDFORD, TX — ROLLING COLD OPEN…",
+    starter_id: "surprise",
+    is_surprise: true,
+    relationship_stage:
+      "ONGOING SERIES CONTINUATION: Build organically from the latest 'Previously On...' memories in the Season Journal.",
+    scene_context: "",
+    chemistry_level: state.activeScene?.chemistry_level || 3,
+    completed: false,
+    recap_summary: "",
+    messages: [],
+    created_at: ts,
+    updated_at: ts,
+  };
+  state.activeScene = scn;
+  persistActiveScene();
+  renderActiveScene(true);
+  await streamNextTurn();
+}
 
 function renderStartersGrid() {
   const grid = el("startersGrid");
   grid.innerHTML = "";
+  const completedSet = new Set(state.config.completed_starters || []);
+  const startedSet = new Set(state.scenes.map((s) => s.starter_id));
+  const firstUnfinished = SCENE_STARTERS.find((s) => !completedSet.has(s.id));
+
   SCENE_STARTERS.forEach((st) => {
+    const isDone = completedSet.has(st.id);
+    const isStarted = startedSet.has(st.id) || st.episode_number === 1;
+    const isRevealed = isDone || isStarted;
+    const isUpNext = firstUnfinished && firstUnfinished.id === st.id;
+    const canLaunch = isRevealed || isUpNext;
+
     const card = document.createElement("button");
     card.type = "button";
-    card.className = "starter-card";
-    card.innerHTML = `
-      <div>
-        <span class="starter-tag">${escapeHtml(st.tag)}</span>
-        <h3>${escapeHtml(st.title)}</h3>
-        <div class="starter-slug">${escapeHtml(st.slugline)}</div>
-        <p class="starter-blurb">${escapeHtml(st.blurb)}</p>
-      </div>
-      <div class="starter-cta">🎬 Roll Cold Open →</div>
-    `;
-    card.addEventListener("click", () => {
-      const chem = state.activeScene?.chemistry_level || state.config.chemistry_level || 2;
-      const scn = createSceneFromStarter(st.id, chem);
-      state.activeScene = scn;
-      persistActiveScene();
-      el("newSceneModal").classList.add("hidden");
-      renderActiveScene(true);
-      el("chatInput").focus();
-    });
+    card.disabled = !canLaunch;
+    card.className = `starter-card${isUpNext ? " up-next" : ""}${!canLaunch ? " locked-card" : ""}`;
+
+    if (isRevealed) {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">${escapeHtml(st.tag)}</span>
+            ${
+              isDone
+                ? `<span class="ep-done-badge">✓ Wrapped</span>`
+                : `<span class="ep-code-badge">In Progress</span>`
+            }
+          </div>
+          <h3>${escapeHtml(st.code)} · ${escapeHtml(st.title)}</h3>
+          <div class="starter-slug">${escapeHtml(st.slugline)}</div>
+          <p class="starter-blurb">${escapeHtml(st.blurb)}</p>
+        </div>
+        <div class="starter-cta">🎬 Replay ${escapeHtml(st.code)} →</div>
+      `;
+    } else if (isUpNext) {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">Spoiler-Free</span>
+            <span class="ep-code-badge">● Up Next</span>
+          </div>
+          <h3>${escapeHtml(st.code)} · Unaired Episode</h3>
+          <div class="starter-slug">PLOT HIDDEN UNTIL CAMERAS ROLL</div>
+          <p class="starter-blurb">No previews or spoilers—start this episode when you're ready to discover what happens next in Medford.</p>
+        </div>
+        <div class="starter-cta">🎬 Roll Blind Cold Open (${escapeHtml(st.code)}) →</div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div>
+          <div class="starter-card-top-badges">
+            <span class="starter-tag">Unplayed</span>
+            <span class="ep-code-badge">🔒 Locked</span>
+          </div>
+          <h3>${escapeHtml(st.code)} · ???</h3>
+          <div class="starter-slug">CLASSIFIED</div>
+          <p class="starter-blurb">Wrap earlier episodes first so your story and memories unfold in order without spoilers.</p>
+        </div>
+        <div class="starter-cta" style="color:var(--text-faint);">🔒 Unlocks after earlier episodes</div>
+      `;
+    }
+
+    if (canLaunch) {
+      card.addEventListener("click", () => {
+        const scn = createSceneFromStarter(st.id);
+        state.activeScene = scn;
+        persistActiveScene();
+        el("newSceneModal").classList.add("hidden");
+        renderActiveScene(true);
+        el("chatInput").focus();
+      });
+    }
     grid.appendChild(card);
   });
+
+  // Once all 8 scripted episodes are wrapped, unlock infinite Surprise Episodes (S01E09+)!
+  if (!firstUnfinished) {
+    const nextCode = getNextSurpriseEpCode();
+    const surpriseCard = document.createElement("button");
+    surpriseCard.type = "button";
+    surpriseCard.className = "starter-card up-next";
+    surpriseCard.innerHTML = `
+      <div>
+        <div class="starter-card-top-badges">
+          <span class="starter-tag">AI Surprise Episode</span>
+          <span class="ep-code-badge">● Up Next</span>
+        </div>
+        <h3>${escapeHtml(nextCode)} · Unscripted Surprise</h3>
+        <div class="starter-slug">GENERATED LIVE FROM YOUR CONTINUITY</div>
+        <p class="starter-blurb">Gemini secretly invents a brand-new Medford episode cold open continuing directly from your Season Journal.</p>
+      </div>
+      <div class="starter-cta">🎬 Roll Surprise Episode (${escapeHtml(nextCode)}) →</div>
+    `;
+    surpriseCard.addEventListener("click", async () => {
+      el("newSceneModal").classList.add("hidden");
+      await rollSurpriseNextEpisode();
+    });
+    grid.appendChild(surpriseCard);
+  }
 }
+
+async function openWrapModal() {
+  const scn = state.activeScene;
+  if (!scn || state.isStreaming) return;
+
+  el("wrapEpLabel").textContent = `${scn.episode_code || "EP"} · ${scn.title}`;
+  el("wrapRecapText").value = scn.recap_summary || "";
+
+  const nextSt = getNextStarter(scn.starter_id);
+  const nextBtn = el("btnSaveAndNextEp");
+  if (nextSt) {
+    // Strictly spoiler-free: show ONLY the next episode code (e.g. S01E02), NEVER its title!
+    nextBtn.textContent = `Save Memory & Roll Next Episode (${nextSt.code}) →`;
+  } else {
+    const nextCode = getNextSurpriseEpCode();
+    nextBtn.textContent = `Save Memory & Roll Surprise Episode (${nextCode}) →`;
+  }
+
+  el("wrapModal").classList.remove("hidden");
+
+  const hasKey =
+    state.config.provider === "openai_compatible" ||
+    Boolean((state.secrets.gemini_api_key || "").trim());
+  if (!scn.recap_summary && hasKey && scn.messages.length > 1) {
+    await triggerAutoRecap();
+  }
+}
+
+async function triggerAutoRecap() {
+  const btn = el("btnGenerateRecap");
+  const ta = el("wrapRecapText");
+  btn.textContent = "⏳ Summarizing episode…";
+  btn.disabled = true;
+  try {
+    const summary = await generateRecapSummaryBrowser(
+      state.activeScene,
+      state.config,
+      state.secrets
+    );
+    ta.value = summary;
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btn.textContent = "✨ Auto-Write with Gemini";
+    btn.disabled = false;
+  }
+}
+
+function saveWrappedEpisode(rollNext = false) {
+  const scn = state.activeScene;
+  if (!scn) return;
+  const summary =
+    el("wrapRecapText").value.trim() ||
+    `- Completed ${scn.episode_code || "EP"} (${scn.title}).`;
+
+  scn.completed = true;
+  scn.recap_summary = summary;
+  persistActiveScene();
+
+  if (scn.starter_id && scn.starter_id !== "custom") {
+    if (!state.config.completed_starters.includes(scn.starter_id)) {
+      state.config.completed_starters.push(scn.starter_id);
+    }
+  }
+
+  const memories = state.config.story_memories || [];
+  const existingIdx = memories.findIndex((m) => m.scene_id === scn.id);
+  const memObj = {
+    id: existingIdx >= 0 ? memories[existingIdx].id : newId("mem"),
+    scene_id: scn.id,
+    starter_id: scn.starter_id,
+    episode_code: scn.episode_code || "EP",
+    title: scn.title,
+    summary,
+    created_at: nowIso(),
+  };
+  if (existingIdx >= 0) {
+    memories[existingIdx] = memObj;
+  } else {
+    memories.push(memObj);
+  }
+  state.config.story_memories = memories;
+  saveConfig(state.config);
+  syncConfigStatusUI();
+  renderStartersGrid();
+
+  el("wrapModal").classList.add("hidden");
+
+  if (rollNext) {
+    const nextSt = getNextStarter(scn.starter_id);
+    if (nextSt) {
+      state.activeScene = createSceneFromStarter(nextSt.id);
+      persistActiveScene();
+      renderActiveScene(true);
+      el("chatInput").focus();
+    } else {
+      rollSurpriseNextEpisode();
+    }
+  } else {
+    renderActiveScene(false);
+  }
+}
+
+function openJournalModal() {
+  renderJournalList();
+  el("journalModal").classList.remove("hidden");
+}
+
+function renderJournalList() {
+  const container = el("journalList");
+  const memories = state.config.story_memories || [];
+  if (!memories.length) {
+    container.innerHTML = `<p style="color:var(--text-muted); font-size:0.9rem;">No completed episode memories yet! Play through <strong>S01E01 · Pilot: The U-Haul Next Door</strong> and click <strong>⏭ Wrap &amp; Next Episode</strong> (or click <em>+ Add Custom Memory Note</em> below).</p>`;
+    return;
+  }
+  container.innerHTML = "";
+  memories.forEach((mem, idx) => {
+    const card = document.createElement("div");
+    card.className = "journal-card";
+    card.dataset.idx = String(idx);
+    card.innerHTML = `
+      <div class="journal-card-head">
+        <span class="journal-card-title">${escapeHtml(mem.episode_code || "NOTE")} · ${escapeHtml(mem.title)}</span>
+        <button class="link-btn" data-remove-mem="${idx}" type="button">Delete</button>
+      </div>
+      <textarea rows="3" class="journal-mem-text">${escapeHtml(mem.summary)}</textarea>
+    `;
+    card.querySelector("[data-remove-mem]").addEventListener("click", () => {
+      state.config.story_memories.splice(idx, 1);
+      saveConfig(state.config);
+      syncConfigStatusUI();
+      renderJournalList();
+      renderPreviouslyOnBanner();
+    });
+    container.appendChild(card);
+  });
+}
+
+// ---- Settings & Backup ----
 
 function syncProviderBlocks() {
   const isGemini = el("cfgProvider").value === "gemini";
@@ -816,7 +1245,7 @@ function openSettingsModal() {
 
 function exportBackupJson() {
   const payload = {
-    version: 1,
+    version: 2,
     exported_at: nowIso(),
     config: state.config,
     scenes: state.scenes,
@@ -825,7 +1254,7 @@ function exportBackupJson() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `medford-episodes-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `medford-season1-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -845,6 +1274,7 @@ function importBackupJson(file) {
         saveConfig(state.config);
       }
       syncConfigStatusUI();
+      renderStartersGrid();
       renderEpisodeList();
       renderActiveScene(true);
     } catch {
@@ -867,8 +1297,50 @@ function wireEvents() {
     el("sidebarScrim").classList.toggle("hidden", collapsed || window.innerWidth > 740);
   });
 
-  el("btnNewScene").addEventListener("click", () => el("newSceneModal").classList.remove("hidden"));
+  el("btnNewScene").addEventListener("click", () => {
+    renderStartersGrid();
+    el("newSceneModal").classList.remove("hidden");
+  });
   el("btnCloseNewScene").addEventListener("click", () => el("newSceneModal").classList.add("hidden"));
+
+  // Wrap Episode & Continuity Journal
+  el("btnWrapEpisode").addEventListener("click", openWrapModal);
+  el("btnCloseWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
+  el("btnCancelWrap").addEventListener("click", () => el("wrapModal").classList.add("hidden"));
+  el("btnGenerateRecap").addEventListener("click", triggerAutoRecap);
+  el("btnSaveWrapOnly").addEventListener("click", () => saveWrappedEpisode(false));
+  el("btnSaveAndNextEp").addEventListener("click", () => saveWrappedEpisode(true));
+
+  el("btnOpenJournal").addEventListener("click", openJournalModal);
+  el("btnCloseJournal").addEventListener("click", () => el("journalModal").classList.add("hidden"));
+  el("btnCloseJournalBottom").addEventListener("click", () => el("journalModal").classList.add("hidden"));
+  el("btnAddBlankMemory").addEventListener("click", () => {
+    state.config.story_memories.push({
+      id: newId("mem"),
+      scene_id: null,
+      starter_id: "custom",
+      episode_code: `NOTE`,
+      title: "Continuity Note",
+      summary: "- ",
+      created_at: nowIso(),
+    });
+    renderJournalList();
+  });
+  el("btnSaveJournal").addEventListener("click", () => {
+    const cards = el("journalList").querySelectorAll(".journal-card");
+    cards.forEach((card) => {
+      const idx = Number(card.dataset.idx);
+      const val = card.querySelector(".journal-mem-text").value.trim();
+      if (state.config.story_memories[idx]) {
+        state.config.story_memories[idx].summary = val;
+      }
+    });
+    state.config.story_memories = state.config.story_memories.filter((m) => m.summary);
+    saveConfig(state.config);
+    syncConfigStatusUI();
+    renderPreviouslyOnBanner();
+    el("journalModal").classList.add("hidden");
+  });
 
   document.querySelectorAll(".modal-tabs .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -885,13 +1357,18 @@ function wireEvents() {
     e.preventDefault();
     const opening = el("customOpening").value.trim();
     const ts = nowIso();
+    const epCode = (el("customEpCode").value.trim() || `S01E0${state.scenes.length + 1}`).toUpperCase();
     const scn = {
       id: newId("scn"),
-      title: el("customTitle").value.trim() || "Untitled Medford Scene",
+      episode_code: epCode,
+      title: el("customTitle").value.trim() || "Untitled Medford Episode",
       slugline: (el("customSlugline").value.trim() || "INT. JIM'S GARAGE — EVENING").toUpperCase(),
       starter_id: "custom",
+      relationship_stage: "",
       scene_context: el("customContext").value.trim(),
       chemistry_level: state.activeScene?.chemistry_level || state.config.chemistry_level || 2,
+      completed: false,
+      recap_summary: "",
       messages: opening
         ? [{ id: newId("msg"), role: "assistant", content: opening, director_note: null, created_at: ts }]
         : [],
@@ -969,7 +1446,7 @@ function wireEvents() {
       persona: {
         name: el("personaName").value.trim() || "Sam",
         pronouns: el("personaPronouns").value.trim() || "he/him",
-        car: el("personaCar").value.trim() || "'87 Buick LeSabre with a stubborn alternator",
+        car: el("personaCar").value.trim() || "'93 Jeep Grand Cherokee",
         notes: el("personaNotes").value.trim(),
       },
     };
@@ -1061,7 +1538,7 @@ function wireEvents() {
 
   el("btnDismissError").addEventListener("click", hideError);
 
-  ["newSceneModal", "settingsModal", "renameModal"].forEach((id) => {
+  ["newSceneModal", "settingsModal", "renameModal", "wrapModal", "journalModal"].forEach((id) => {
     el(id).addEventListener("click", (e) => {
       if (e.target === el(id)) el(id).classList.add("hidden");
     });
@@ -1069,7 +1546,8 @@ function wireEvents() {
 }
 
 function init() {
-  state.scenes = loadScenes(state.config.chemistry_level);
+  saveConfig(state.config);
+  state.scenes = loadScenes();
   state.activeScene = state.scenes[0];
   wireEvents();
   syncConfigStatusUI();

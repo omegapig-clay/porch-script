@@ -12,7 +12,7 @@ from app.prompts import DEFAULT_SYSTEM_PROMPT, get_starter_by_id
 
 
 class Storage:
-    """Thread-safe local JSON storage for config and multi-scene transcripts."""
+    """Thread-safe local JSON storage for config, Season 1 continuity memories, and scenes."""
 
     def __init__(self, data_dir: Path | None = None) -> None:
         base = data_dir or Path(__file__).resolve().parent.parent / "data"
@@ -34,8 +34,6 @@ class Storage:
             if os.path.exists(tmp_name):
                 os.unlink(tmp_name)
             raise
-
-    # ---- Config ----
 
     def load_config(self) -> AppConfig:
         with self._lock:
@@ -95,8 +93,6 @@ class Storage:
         data["has_local_key"] = bool(ui_local_key or env_local_key)
         return data
 
-    # ---- Scenes ----
-
     def load_all_scenes(self) -> list[Scene]:
         with self._lock:
             if not self.scenes_path.exists():
@@ -112,15 +108,16 @@ class Storage:
             return scenes
 
     def _seed_default_scene(self) -> Scene:
-        starter = get_starter_by_id("saturday_garage")
-        cfg = self.load_config()
+        starter = get_starter_by_id("ep01_moving_day")
         assert starter is not None
         return Scene(
+            episode_code=starter["code"],
             title=starter["title"],
             slugline=starter["slugline"],
             starter_id=starter["id"],
+            relationship_stage=starter["relationship_stage"],
             scene_context=starter["scene_context"],
-            chemistry_level=cfg.chemistry_level,
+            chemistry_level=starter["default_chemistry"],  # type: ignore[arg-type]
             messages=[
                 Message(
                     role="assistant",
@@ -148,10 +145,12 @@ class Storage:
             summaries.append(
                 SceneSummary(
                     id=scn.id,
+                    episode_code=scn.episode_code,
                     title=scn.title,
                     slugline=scn.slugline,
                     starter_id=scn.starter_id,
                     chemistry_level=scn.chemistry_level,
+                    completed=scn.completed,
                     message_count=len(scn.messages),
                     preview=clean_preview,
                     created_at=scn.created_at,

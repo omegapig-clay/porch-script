@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Porch Script · Table Read</title>
+  <title>Porch Script · Season 1 Table Read</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -17,17 +17,20 @@
           <button class="icon-btn btn-xs sidebar-close-btn" id="btnCloseSidebar" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">✕</button>
         </div>
         <h1 class="brand-title">After Hours in Medford</h1>
-        <p class="brand-sub">McAllister Auto &amp; Tire · Table Read</p>
+        <p class="brand-sub">Season 1 · Episodic Table Read</p>
       </div>
 
       <div class="sidebar-actions">
         <button class="btn btn-primary btn-block" id="btnNewScene" type="button">
-          <span class="btn-icon">🎬</span> New Scene (Cold Open)
+          <span class="btn-icon">🎬</span> Season 1 Episode Guide
+        </button>
+        <button class="btn btn-ghost btn-sm btn-block" id="btnOpenJournal" type="button">
+          📖 "Previously On…" Journal (<span id="journalCount">0</span>)
         </button>
       </div>
 
       <div class="episodes-header">
-        <span>SAVED EPISODES</span>
+        <span>YOUR EPISODES</span>
         <span class="episode-count" id="episodeCount">0</span>
       </div>
 
@@ -39,9 +42,9 @@
           <span id="personaChipText">Playing as Sam (he/him)</span>
         </button>
         <div class="backup-row">
-          <button class="link-btn" id="btnExportScenes" type="button" title="Download saved episodes as a JSON backup (API keys excluded)">Export Backup</button>
+          <button class="link-btn" id="btnExportScenes" type="button" title="Download saved episodes & story continuity as a JSON backup (API keys excluded)">Export Backup</button>
           <span class="faint-sep">·</span>
-          <label class="link-btn" for="importScenesInput" title="Restore episodes from a JSON backup">Import Backup</label>
+          <label class="link-btn" for="importScenesInput" title="Restore episodes & story continuity from a JSON backup">Import Backup</label>
           <input type="file" id="importScenesInput" accept="application/json" class="hidden" />
         </div>
       </div>
@@ -55,9 +58,10 @@
             ☰
           </button>
           <div class="scene-heading-wrap">
-            <div class="scene-slugline" id="activeSlugline">INT. JIM'S GARAGE — SATURDAY AFTERNOON</div>
+            <div class="scene-slugline" id="activeSlugline">EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON</div>
             <div class="scene-title-row">
-              <span class="scene-title" id="activeSceneTitle">Saturday Afternoon in the Garage</span>
+              <span class="ep-code-badge" id="activeEpCode">S01E01</span>
+              <span class="scene-title" id="activeSceneTitle">Pilot: The U-Haul Next Door</span>
               <button class="link-btn" id="btnRenameScene" type="button" title="Rename scene or slugline">Rename</button>
             </div>
           </div>
@@ -66,10 +70,10 @@
         <div class="topbar-right">
           <div class="chemistry-dial" id="chemistryDial" role="group" aria-label="Chemistry Dial">
             <span class="dial-caption">CHEMISTRY</span>
-            <button class="dial-btn" data-level="1" type="button" title="1 · Totally Oblivious Sitcom: Jim chalks every flirt up to friendly buddy ribbin' and answers with earnest mechanic advice.">
+            <button class="dial-btn active" data-level="1" type="button" title="1 · Totally Oblivious Sitcom: Jim chalks every flirt up to friendly neighbor ribbin' and answers with earnest mechanic advice.">
               1 · Oblivious
             </button>
-            <button class="dial-btn active" data-level="2" type="button" title="2 · Flustered & Sparks: The Three-Beat Delay—bold lines hit him 3 seconds late, turning his ears red and sparking accidental charm.">
+            <button class="dial-btn" data-level="2" type="button" title="2 · Flustered & Sparks: The Three-Beat Delay—bold lines hit him 3 seconds late, turning his ears red and sparking accidental charm.">
               2 · Flustered
             </button>
             <button class="dial-btn" data-level="3" type="button" title="3 · Late-Night Slow Burn: Charged close quarters, loaded mechanic innuendo, gravelly voice drops, and romantic sparks.">
@@ -105,9 +109,13 @@
       <!-- Script Page Scroll Container -->
       <section class="script-scroll" id="scriptScroll">
         <div class="script-page">
+          <details class="previously-on-box hidden" id="previouslyOnBox">
+            <summary>📺 PREVIOUSLY ON "AFTER HOURS IN MEDFORD"… (<span id="previouslyOnCount">0</span> episodes remembered)</summary>
+            <ul class="previously-on-list" id="previouslyOnList"></ul>
+          </details>
+
           <div class="script-header-card" id="scriptHeaderCard">
-            <div class="script-slug-banner" id="pageSlugline">INT. JIM'S GARAGE — SATURDAY AFTERNOON</div>
-            <p class="script-premise" id="pagePremise"></p>
+            <div class="script-slug-banner" id="pageSlugline">S01E01 · EXT. NEXT-DOOR DRIVEWAY — FRIDAY AFTERNOON</div>
           </div>
 
           <div class="turns-container" id="turnsContainer"></div>
@@ -137,11 +145,14 @@
                 🎬 Director's Cue
               </button>
               <button class="tool-pill" id="btnRetakeBottom" type="button" title="Regenerate Jim's last response">
-                ↻ Retake Last Line
+                ↻ Retake
+              </button>
+              <button class="tool-pill tool-pill-highlight" id="btnWrapEpisode" type="button" title="Summarize what happened in this episode into long-term memory and roll the next episode">
+                ⏭ Wrap &amp; Next Episode
               </button>
             </div>
             <div class="toolbar-right">
-              <span class="chemistry-status-hint" id="chemistryHint">Dial 2: Three-Beat Delay &amp; Sparks</span>
+              <span class="chemistry-status-hint" id="chemistryHint">Dial 1: Totally Oblivious Sitcom</span>
             </div>
           </div>
 
@@ -161,21 +172,21 @@
     </main>
   </div>
 
-  <!-- Modal: New Scene / Cold-Open Picker -->
+  <!-- Modal: Season 1 Episode Guide / Cold-Open Picker -->
   <div class="modal-backdrop hidden" id="newSceneModal" role="dialog" aria-modal="true" aria-labelledby="newSceneModalTitle">
     <div class="modal-panel modal-lg">
       <div class="modal-header">
         <div>
-          <div class="brand-badge">COLD OPEN PICKER</div>
-          <h2 id="newSceneModalTitle">Start a New Scene</h2>
-          <p class="modal-subtitle">Your current episode stays saved in this browser so you can jump back anytime.</p>
+          <div class="brand-badge">SEASON 1 · SPOILER-FREE EPISODE GUIDE</div>
+          <h2 id="newSceneModalTitle">Episode Guide</h2>
+          <p class="modal-subtitle">Future episodes stay hidden until cameras roll so every cold open plays out as a surprise.</p>
         </div>
         <button class="icon-btn" id="btnCloseNewScene" type="button" aria-label="Close">✕</button>
       </div>
 
       <div class="modal-tabs">
-        <button class="tab-btn active" data-tab="presets" id="tabBtnPresets" type="button">Preloaded Medford Cold Opens (6)</button>
-        <button class="tab-btn" data-tab="custom" id="tabBtnCustom" type="button">Write Custom Cold Open</button>
+        <button class="tab-btn active" data-tab="presets" id="tabBtnPresets" type="button">Season 1 Progression</button>
+        <button class="tab-btn" data-tab="custom" id="tabBtnCustom" type="button">Custom Scene</button>
       </div>
 
       <div class="modal-body">
@@ -185,9 +196,13 @@
 
         <div id="tabCustom" class="tab-pane hidden">
           <form id="customSceneForm" class="form-stack">
-            <div class="form-row-2">
+            <div class="form-row-3">
               <div class="form-group">
-                <label for="customTitle">Episode / Scene Title</label>
+                <label for="customEpCode">Episode Code</label>
+                <input type="text" id="customEpCode" placeholder="S01E09" />
+              </div>
+              <div class="form-group">
+                <label for="customTitle">Episode Title</label>
                 <input type="text" id="customTitle" placeholder="e.g., Fixing the Porch Screen" required />
               </div>
               <div class="form-group">
@@ -197,16 +212,76 @@
             </div>
             <div class="form-group">
               <label for="customContext">Scene Setup &amp; Atmosphere</label>
-              <textarea id="customContext" rows="3" placeholder="Describe where you two are, the time of day, weather, and what's happening..."></textarea>
+              <textarea id="customContext" rows="3" placeholder="Describe where you two are, the time of day, weather, and what's happening... (All 'Previously On' memories automatically carry into this episode!)"></textarea>
             </div>
             <div class="form-group">
               <label for="customOpening">Jim's Opening Line (Optional — leave blank to have Gemini write the cold open)</label>
               <textarea id="customOpening" rows="3" placeholder="*Jim props the screen door open with his boot and hands you a cold Lone Star...*"></textarea>
             </div>
             <div class="modal-footer-actions">
-              <button class="btn btn-primary" type="submit">🎬 Roll Camera on Custom Scene</button>
+              <button class="btn btn-primary" type="submit">🎬 Roll Camera on Custom Episode</button>
             </div>
           </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Wrap Episode & Roll Credits / Next Episode -->
+  <div class="modal-backdrop hidden" id="wrapModal" role="dialog" aria-modal="true" aria-labelledby="wrapModalTitle">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <div class="brand-badge">END OF EPISODE · CONTINUITY LOG</div>
+          <h2 id="wrapModalTitle">Wrap Episode &amp; Save Memory</h2>
+          <p class="modal-subtitle">Save key plot points, jokes, and sparks from this episode so Jim remembers them in every episode that follows.</p>
+        </div>
+        <button class="icon-btn" id="btnCloseWrap" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body form-stack">
+        <div class="form-group">
+          <label for="wrapRecapText">
+            <span>"Previously On…" Continuity Recap for <strong id="wrapEpLabel">S01E01</strong></span>
+            <button class="link-btn" id="btnGenerateRecap" type="button">✨ Auto-Write with Gemini</button>
+          </label>
+          <textarea
+            id="wrapRecapText"
+            rows="5"
+            placeholder="- Moved in next door from Houston with a '93 Jeep Grand Cherokee...&#10;- Jim helped carry the couch in and offered cold Lone Stars..."
+          ></textarea>
+          <small class="field-hint">Feel free to edit or add any specific detail you definitely want Jim to remember later in the season.</small>
+        </div>
+
+        <div class="modal-footer-actions">
+          <button class="btn btn-ghost" id="btnCancelWrap" type="button">Cancel</button>
+          <button class="btn btn-ghost" id="btnSaveWrapOnly" type="button">Save Memory &amp; Stay Here</button>
+          <button class="btn btn-primary" id="btnSaveAndNextEp" type="button">Save &amp; Roll Next Episode →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Season Continuity Journal ("Previously On...") -->
+  <div class="modal-backdrop hidden" id="journalModal" role="dialog" aria-modal="true" aria-labelledby="journalModalTitle">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div>
+          <div class="brand-badge">CONTINUITY MEMORY</div>
+          <h2 id="journalModalTitle">"Previously On…" Season Journal</h2>
+          <p class="modal-subtitle">Everything listed here is automatically fed into Jim's memory in future episodes.</p>
+        </div>
+        <button class="icon-btn" id="btnCloseJournal" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body form-stack">
+        <div class="journal-list" id="journalList"></div>
+        <div class="modal-footer-actions" style="justify-content: space-between;">
+          <button class="btn btn-ghost btn-sm" id="btnAddBlankMemory" type="button">+ Add Custom Memory Note</button>
+          <div style="display:flex; gap:10px;">
+            <button class="btn btn-ghost" id="btnCloseJournalBottom" type="button">Close</button>
+            <button class="btn btn-primary" id="btnSaveJournal" type="button">Save Journal Changes</button>
+          </div>
         </div>
       </div>
     </div>
@@ -226,7 +301,7 @@
       <div class="modal-body">
         <form id="settingsForm" class="form-stack">
           <fieldset class="settings-section">
-            <legend>Your Character ("The Neighbor" Persona Card)</legend>
+            <legend>Your Character ("The New Neighbor" Persona Card)</legend>
             <div class="form-row-3">
               <div class="form-group">
                 <label for="personaName">Your Name</label>
@@ -237,24 +312,24 @@
                 <input type="text" id="personaPronouns" placeholder="he/him" />
               </div>
               <div class="form-group">
-                <label for="personaCar">Car on the Barter Tab</label>
-                <input type="text" id="personaCar" placeholder="'87 Buick LeSabre with a stubborn alternator" />
+                <label for="personaCar">Your Ride</label>
+                <input type="text" id="personaCar" placeholder="'93 Jeep Grand Cherokee" />
               </div>
             </div>
             <div class="form-group">
-              <label for="personaNotes">Your Hook &amp; Backstory Notes</label>
+              <label for="personaNotes">Moving-In Backstory &amp; Notes</label>
               <textarea id="personaNotes" rows="2"></textarea>
             </div>
           </fieldset>
 
           <fieldset class="settings-section">
-            <legend>AI Engine &amp; Browser-Local Credentials</legend>
+            <legend>AI Engine &amp; Credentials</legend>
             <div class="form-row-2">
               <div class="form-group">
                 <label for="cfgProvider">Provider</label>
                 <select id="cfgProvider">
                   <option value="gemini">Google Gemini API (Recommended · store=false)</option>
-                  <option value="openai_compatible">OpenAI-Compatible Endpoint (OpenRouter / Local CORS)</option>
+                  <option value="openai_compatible">OpenAI-Compatible Endpoint (OpenRouter / Local)</option>
                 </select>
               </div>
               <div class="form-group" id="geminiModelGroup">
@@ -279,13 +354,13 @@
                       type="password"
                       id="cfgGeminiKey"
                       autocomplete="off"
-                      placeholder="Paste your GEMINI_API_KEY (saved only in this browser)"
+                      placeholder="Paste your GEMINI_API_KEY"
                     />
-                    <button class="btn btn-ghost btn-sm" id="btnClearSavedKey" type="button" title="Remove saved key from this browser">
+                    <button class="btn btn-ghost btn-sm" id="btnClearSavedKey" type="button">
                       Clear Key
                     </button>
                   </div>
-                  <small class="field-hint">Stored exclusively in this device's browser <code>localStorage</code> and sent directly to Google with <code>store: false</code>.</small>
+                  <small class="field-hint">Private mode enabled: every Gemini request sends <code>store: false</code>.</small>
                 </div>
 
                 <div class="form-group">
@@ -295,7 +370,6 @@
                     <option value="low">Low (Recommended balance of speed &amp; comedic wit)</option>
                     <option value="medium">Medium (Deeper character subtext)</option>
                   </select>
-                  <small class="field-hint">Note: Gemini 4 &amp; Helium models auto-tune sampling temperature internally.</small>
                 </div>
               </div>
             </div>
@@ -314,7 +388,7 @@
               <div class="form-row-2">
                 <div class="form-group">
                   <label for="cfgLocalKey">Endpoint API Key</label>
-                  <input type="password" id="cfgLocalKey" autocomplete="off" placeholder="Bearer API key (saved in browser)" />
+                  <input type="password" id="cfgLocalKey" autocomplete="off" placeholder="Optional Bearer API key" />
                 </div>
                 <div class="form-group">
                   <label for="cfgTemperature">Temperature: <strong id="tempValueLabel">0.85</strong></label>
@@ -330,8 +404,7 @@
               <button class="link-btn" id="btnResetPrompt" type="button">↺ Reset to Default</button>
             </legend>
             <div class="form-group">
-              <textarea id="cfgSystemPrompt" rows="10" class="mono-textarea"></textarea>
-              <small class="field-hint">Your Persona Card, current Scene Slugline, and active 3-Notch Chemistry Dial directive are automatically appended below this prompt on each turn.</small>
+              <textarea id="cfgSystemPrompt" rows="9" class="mono-textarea"></textarea>
             </div>
           </fieldset>
 
@@ -348,7 +421,7 @@
   <div class="modal-backdrop hidden" id="renameModal" role="dialog" aria-modal="true" aria-labelledby="renameModalTitle">
     <div class="modal-panel modal-sm">
       <div class="modal-header">
-        <h2 id="renameModalTitle">Edit Scene Header</h2>
+        <h2 id="renameModalTitle">Edit Episode Header</h2>
         <button class="icon-btn" id="btnCloseRename" type="button" aria-label="Close">✕</button>
       </div>
       <form id="renameForm" class="modal-body form-stack">
