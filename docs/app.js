@@ -7,17 +7,22 @@ import {
   RECAP_SYSTEM_PROMPT,
   SCENE_STARTERS,
   SURPRISE_EPISODE_INSTRUCTIONS,
-} from "./prompts.js";
+} from "./prompts.js?v=20261226e";
 
 const STORAGE_KEYS = {
-  config: "porch_script_config_v1",
+  config: "porch_script_config_v2",
+  legacyConfig: "porch_script_config_v1",
   secrets: "porch_script_secrets_v1",
-  scenes: "porch_script_scenes_v1",
+  scenes: "porch_script_scenes_v2",
 };
 
 const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions";
 
 const el = (id) => document.getElementById(id);
+const on = (id, evt, fn) => {
+  const node = el(id);
+  if (node) node.addEventListener(evt, fn);
+};
 
 function newId(prefix = "id") {
   const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -61,7 +66,7 @@ function getCurrentStageAnchor() {
 function defaultConfig() {
   return {
     provider: "gemini",
-    gemini_model: "gemini-4-neon",
+    gemini_model: "gemini-helium",
     thinking_level: "low",
     local_base_url: "https://openrouter.ai/api/v1",
     local_model: "google/gemma-3-27b-it",
@@ -84,13 +89,14 @@ function defaultConfig() {
 
 function loadConfig() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.config);
+    const raw =
+      localStorage.getItem(STORAGE_KEYS.config) ||
+      localStorage.getItem(STORAGE_KEYS.legacyConfig);
     if (!raw) return defaultConfig();
     const parsed = JSON.parse(raw);
     const base = defaultConfig();
     const mergedPersona = { ...base.persona, ...(parsed.persona || {}) };
 
-    // Smooth auto-upgrade if browser still had untouched v1 Buick placeholder
     if (mergedPersona.car === "'87 Buick LeSabre with a stubborn alternator") {
       mergedPersona.car = "'93 Jeep Grand Cherokee";
       mergedPersona.notes = base.persona.notes;
@@ -308,6 +314,20 @@ function buildGeminiSteps(scene) {
   return steps;
 }
 
+function extractGoogleApiError(errBody, status) {
+  let detail = `Gemini API error (HTTP ${status})`;
+  try {
+    const parsed = JSON.parse(errBody);
+    const errObj = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    if (errObj?.message) {
+      detail = errObj.message;
+    }
+  } catch {
+    if (errBody) detail += `: ${errBody.slice(0, 200)}`;
+  }
+  return detail;
+}
+
 function buildGeminiGenerationConfig(model, config) {
   const modelLower = model.toLowerCase();
   if (
@@ -408,14 +428,7 @@ async function* streamGeminiBrowser(scene, config, apiKey) {
 
   if (!resp.ok) {
     const errBody = await resp.text();
-    let detail = `Gemini API error (HTTP ${resp.status})`;
-    try {
-      const parsed = JSON.parse(errBody);
-      detail = parsed.error?.message || detail;
-    } catch {
-      if (errBody) detail += `: ${errBody.slice(0, 200)}`;
-    }
-    throw new Error(detail);
+    throw new Error(extractGoogleApiError(errBody, resp.status));
   }
 
   const reader = resp.body.getReader();
@@ -727,6 +740,19 @@ function renderActiveScene(scrollToBottom = true) {
   const userName = (state.config.persona?.name || "Sam").toUpperCase();
   const turnsEl = el("turnsContainer");
   turnsEl.innerHTML = "";
+
+  if (!scn.messages.length && !state.isStreaming) {
+    const emptyCard = document.createElement("div");
+    emptyCard.className = "empty-stage-card";
+    emptyCard.innerHTML = `
+      <p>Cameras are ready to roll on <strong>${escapeHtml(scn.episode_code || "EP")}</strong>.</p>
+      <button class="btn btn-primary" type="button" id="btnRollEmptyColdOpen">🎬 Roll Cold Open Script</button>
+    `;
+    emptyCard.querySelector("#btnRollEmptyColdOpen").addEventListener("click", () => {
+      streamNextTurn();
+    });
+    turnsEl.appendChild(emptyCard);
+  }
 
   scn.messages.forEach((msg, idx) => {
     const isJim = msg.role === "assistant";
@@ -1521,6 +1547,64 @@ function wireEvents() {
     el("tempValueLabel").textContent = Number(e.target.value).toFixed(2);
   });
 
+  on("btnResetSeason", "click", () => {
+    if (!confirm("Restart Season 1 fresh from S01E01 (Moving Day Pilot)? (Your saved API key stays intact.)")) {
+      return;
+    }
+    state.config.completed_starters = [];
+    state.config.story_memories = [];
+    saveConfig(state.config);
+    state.scenes = [createSceneFromStarter("ep01_moving_day")];
+    saveScenes(state.scenes);
+    state.activeScene = state.scenes[0];
+    syncConfigStatusUI();
+    renderStartersGrid();
+    renderEpisodeList();
+    renderActiveScene(true);
+    el("newSceneModal").classList.add("hidden");
+  });
+
+  on("btnTestGeminiKey", "click", async () => {
+    const btn = el("btnTestGeminiKey");
+    const hint = el("keyTestResultHint");
+    const candidateKey =
+      el("cfgGeminiKey").value.trim() || (state.secrets.gemini_api_key || "").trim();
+    if (!candidateKey) {
+      hint.textContent = "⚠️ Paste a GEMINI_API_KEY in the box above first.";
+      hint.style.color = "var(--danger)";
+      return;
+    }
+    const model = el("cfgGeminiModel").value || "gemini-helium";
+    btn.disabled = true;
+    btn.textContent = "⏳ Testing…";
+    try {
+      const resp = await fetch(GEMINI_INTERACTIONS_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": candidateKey,
+        },
+        body: JSON.stringify({
+          model,
+          input: "Reply with the single word: Howdy.",
+          store: false,
+        }),
+      });
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(extractGoogleApiError(errText, resp.status));
+      }
+      hint.textContent = `✓ Connected to ${model}! Click Save Settings below.`;
+      hint.style.color = "var(--success)";
+    } catch (err) {
+      hint.textContent = `✕ ${err.message}`;
+      hint.style.color = "var(--danger)";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🔌 Test Key";
+    }
+  });
+
   el("btnClearSavedKey").addEventListener("click", () => {
     state.secrets.gemini_api_key = "";
     saveSecrets(state.secrets);
@@ -1535,7 +1619,7 @@ function wireEvents() {
     el("cfgSystemPrompt").value = DEFAULT_SYSTEM_PROMPT;
   });
 
-  el("settingsForm").addEventListener("submit", (e) => {
+  el("settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     state.config = {
       ...state.config,
@@ -1564,6 +1648,11 @@ function wireEvents() {
     syncConfigStatusUI();
     renderActiveScene(false);
     el("settingsModal").classList.add("hidden");
+
+    // If the user was waiting on an empty AI-generated Cold Open (Filler / Surprise / Custom), trigger it automatically now!
+    if (state.activeScene && state.activeScene.messages.length === 0) {
+      await streamNextTurn();
+    }
   });
 
   el("btnRenameScene").addEventListener("click", () => {
